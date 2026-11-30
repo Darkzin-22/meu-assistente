@@ -671,3 +671,5 @@ select { -webkit-appearance: none; appearance: none; background-image: linear-gr
 @media (prefers-reduced-motion: reduce) { .boot { display: none; } }
 [data-theme='dark'] .mini-stats strong { font-family: var(--font-body); font-size: 17px; font-weight: 700; letter-spacing: .02em; }
 [data-theme='dark'] .hero-chips strong { font-family: var(--font-body); font-size: 15px; font-weight: 700; }
+.diag-info { font-size: 12.5px; color: var(--text2); line-height: 1.5; overflow-wrap: anywhere; }
+.diag-log { font-size: 11.5px; line-height: 1.45; background: var(--fill2); border: 1px solid var(--sep); border-radius: 4px; padding: 10px; max-height: 260px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; font-family: ui-monospace, Menlo, monospace; }

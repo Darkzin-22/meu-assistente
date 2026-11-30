@@ -29,6 +29,7 @@ export default function SettingsPage() {
       {!IS_LOCAL && <JarvisGroup />}
 
       <VoiceGroup />
+      <AudioDiagnostics />
 
       <Group title="Aparência">
         <div className="card-pad">
@@ -108,6 +109,64 @@ export default function SettingsPage() {
 
 function describeRules(rules = []) {
   return rules.filter((r) => r.enabled !== false).map((r) => (r.type === 'days' ? `${r.days}d antes às ${r.time}` : r.minutes >= 60 && r.minutes % 60 === 0 ? `${r.minutes / 60}h antes` : `${r.minutes} min antes`)).join(' · ') || 'Nenhum';
+}
+
+// ---------------------------------------------------------------- Diagnóstico de áudio
+function AudioDiagnostics() {
+  const [log, setLog] = useState([]);
+  const [running, setRunning] = useState(false);
+  const add = (msg) => setLog((l) => [...l.slice(-40), `${new Date().toLocaleTimeString('pt-BR')}  ${msg}`]);
+  const SRc = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const info = [
+    `Reconhecimento de voz: ${SRc ? (window.SpeechRecognition ? 'SpeechRecognition' : 'webkitSpeechRecognition') : 'NÃO disponível'}`,
+    `Gravação (MediaRecorder): ${typeof MediaRecorder !== 'undefined' ? 'sim' : 'não'}`,
+    `Microfone (getUserMedia): ${navigator.mediaDevices?.getUserMedia ? 'sim' : 'não'}`,
+    `Voz (speechSynthesis): ${'speechSynthesis' in window ? `sim, ${speechSynthesis.getVoices().length} vozes (${speechSynthesis.getVoices().filter((v) => /^pt/i.test(v.lang)).length} em português)` : 'não'}`,
+    `Instalado na Tela de Início: ${window.matchMedia?.('(display-mode: standalone)').matches || navigator.standalone ? 'sim' : 'não'}`,
+    `Aparelho: ${navigator.userAgent.replace(/^Mozilla\/5\.0 /, '').slice(0, 120)}`,
+  ];
+  function testMic() {
+    if (!SRc) { add('ERRO: reconhecimento de voz não disponível neste navegador'); return; }
+    setRunning(true);
+    setLog([]);
+    const rec = new SRc();
+    rec.lang = 'pt-BR'; rec.interimResults = true; rec.continuous = true;
+    for (const ev of ['start', 'audiostart', 'soundstart', 'speechstart', 'speechend', 'soundend', 'audioend', 'nomatch']) rec.addEventListener(ev, () => add(`evento: ${ev}`));
+    rec.onresult = (e) => {
+      const parts = [];
+      for (let i = 0; i < e.results.length; i++) parts.push(`[${i}${e.results[i].isFinal ? ' final' : ''}] "${e.results[i][0].transcript}"`);
+      add(`resultado: ${parts.join(' ')}`);
+    };
+    rec.onerror = (e) => add(`ERRO: ${e.error}${e.message ? ` — ${e.message}` : ''}`);
+    rec.onend = () => { add('evento: end (reconhecimento encerrado)'); setRunning(false); };
+    try { rec.start(); add('Fale uma frase de teste agora (ex.: "gastei vinte reais no almoço"). O teste para sozinho em 8 segundos.'); } catch (err) { add(`ERRO ao iniciar: ${err.message}`); setRunning(false); return; }
+    setTimeout(() => { try { rec.stop(); } catch { /* já parou */ } }, 8000);
+  }
+  function testVoice() {
+    if (!('speechSynthesis' in window)) { add('ERRO: voz não disponível'); return; }
+    const u = new SpeechSynthesisUtterance('Teste de voz do Jarvis. Se você está me ouvindo, está tudo certo.');
+    const v = speechSynthesis.getVoices().find((x) => /^pt-BR/i.test(x.lang));
+    if (v) u.voice = v;
+    u.lang = 'pt-BR';
+    u.onstart = () => add(`voz: começou (${u.voice?.name || 'voz padrão'})`);
+    u.onend = () => add('voz: terminou');
+    u.onerror = (e) => add(`voz ERRO: ${e.error}`);
+    speechSynthesis.cancel();
+    speechSynthesis.speak(u);
+    add('voz: pedido enviado');
+  }
+  return (
+    <Group title="Diagnóstico de áudio" footer="Se o áudio não estiver funcionando direito, faça os dois testes e envie um print desta tela para o suporte.">
+      <div className="card-pad form">
+        <div className="diag-info">{info.map((l) => <div key={l}>{l}</div>)}</div>
+        <div className="grid2">
+          <button className="btn ghost" disabled={running} onClick={testMic}>{running ? 'Ouvindo…' : 'Testar microfone'}</button>
+          <button className="btn ghost" onClick={testVoice}>Testar voz</button>
+        </div>
+        {log.length > 0 && <pre className="diag-log">{log.join('\n')}</pre>}
+      </div>
+    </Group>
+  );
 }
 
 // ---------------------------------------------------------------- Voz do Jarvis
