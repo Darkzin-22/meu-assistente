@@ -5,6 +5,7 @@ import { Sheet, Spinner, useToast } from './ui.jsx';
 import { useApp } from './context.js';
 import { jarvisStore, useJarvis } from './jarvisStore.js';
 import { speak, stopSpeaking, unlockSpeech } from './speech.js';
+import { bumpLevel, startMeter, startOwnMicMeter, stopMeter, isAppleMobile } from './audioLevel.js';
 
 const SR = typeof window !== 'undefined' ? window.SpeechRecognition || window.webkitSpeechRecognition : null;
 
@@ -42,6 +43,7 @@ function useVoice({ serverTranscription, onText, onError }) {
         rec.ondataavailable = (e) => e.data.size && r.chunks.push(e.data);
         rec.onstop = () => finishServer(r, rec.mimeType || mime || 'audio/webm');
         rec.start(250);
+        startMeter(stream);
       } else if (SR) {
         const rec = new SR();
         r.sr = rec;
@@ -57,10 +59,12 @@ function useVoice({ serverTranscription, onText, onError }) {
           }
           r.text = (finalText + ' ' + interim).trim();
           setLive(r.text);
+          bumpLevel(0.55 + Math.random() * 0.3);
         };
         rec.onerror = (e) => { if (e.error !== 'aborted' && e.error !== 'no-speech') r.error = e.error; };
         rec.onend = () => finishSR(r);
         rec.start();
+        if (!isAppleMobile()) startOwnMicMeter(); // volume real da voz (no iPhone o Safari não permite junto)
       } else {
         throw new Error('unsupported');
       }
@@ -83,6 +87,7 @@ function useVoice({ serverTranscription, onText, onError }) {
   }
 
   function cleanup(r) {
+    stopMeter();
     r.stream?.getTracks().forEach((t) => t.stop());
   }
 
@@ -106,6 +111,7 @@ function useVoice({ serverTranscription, onText, onError }) {
   }
 
   function finishSR(r) {
+    stopMeter();
     setState('idle');
     if (r.error === 'not-allowed' || r.error === 'service-not-allowed') return onError('Permita o reconhecimento de voz e o microfone para o app nos Ajustes do iPhone.');
     const text = (r.text || '').trim();
@@ -145,6 +151,7 @@ export default function VoiceDock() {
     if (!autoSend) { jarvisStore.update(id, { loading: false, editing: true }); return; }
     setText('');
     const client_id = uid();
+    window.dispatchEvent(new CustomEvent('jarvis:thinking', { detail: true }));
     try {
       const r = await api.queued('/api/command', { text: t, client_id, source }, t);
       if (r.queued) {
@@ -156,6 +163,8 @@ export default function VoiceDock() {
       if (r.results.some((x) => x.type === 'done')) refresh();
     } catch (err) {
       jarvisStore.update(id, { loading: false, response: { results: [{ type: 'error', message: err.message }] } });
+    } finally {
+      window.dispatchEvent(new CustomEvent('jarvis:thinking', { detail: false }));
     }
   }
   // Permite que o console da tela inicial envie comandos (atalhos rápidos, correção do texto).

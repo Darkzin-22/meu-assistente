@@ -11,6 +11,7 @@ import { Progress } from '../charts.jsx';
 import { IncomeSheet, BalanceSheet } from '../forms.jsx';
 import { JarvisExchange } from '../VoiceDock.jsx';
 import { useJarvis, jarvisStore } from '../jarvisStore.js';
+import Orb from '../Orb.jsx';
 import { getWeather, findCity, currentPosition } from '../weatherClient.js';
 
 const WEATHER_ICON = { clear: Sun, partly: CloudSun, cloudy: Cloud, fog: CloudFog, drizzle: CloudDrizzle, rain: CloudRain, snow: CloudSnow, storm: CloudLightning };
@@ -94,38 +95,39 @@ function HudHeader({ user, first, tz }) {
   );
 }
 
-// ---------------------------------------------------------------- Reator central (hora e data)
+// ---------------------------------------------------------------- Esfera do Jarvis + hora
 function Reactor({ tz }) {
   const [now, setNow] = useState(new Date());
   const [state, setState] = useState('idle');
+  const [size, setSize] = useState(() => (window.innerWidth >= 980 ? 380 : Math.min(330, Math.round(window.innerWidth * 0.84))));
   useEffect(() => {
     const t = setInterval(() => setNow(new Date()), 15000);
+    const onResize = () => setSize(window.innerWidth >= 980 ? 380 : Math.min(330, Math.round(window.innerWidth * 0.84)));
     const onListen = (e) => setState(e.detail ? 'listening' : 'idle');
     const onSpeak = (e) => setState(e.detail ? 'speaking' : 'idle');
+    const onThink = (e) => setState((s) => (e.detail ? 'thinking' : s === 'thinking' ? 'idle' : s));
+    window.addEventListener('resize', onResize);
     window.addEventListener('jarvis:listening', onListen);
     window.addEventListener('jarvis:speaking', onSpeak);
-    return () => { clearInterval(t); window.removeEventListener('jarvis:listening', onListen); window.removeEventListener('jarvis:speaking', onSpeak); };
+    window.addEventListener('jarvis:thinking', onThink);
+    return () => {
+      clearInterval(t);
+      window.removeEventListener('resize', onResize);
+      window.removeEventListener('jarvis:listening', onListen);
+      window.removeEventListener('jarvis:speaking', onSpeak);
+      window.removeEventListener('jarvis:thinking', onThink);
+    };
   }, []);
   const time = new Intl.DateTimeFormat('pt-BR', { timeZone: tz, hour: '2-digit', minute: '2-digit' }).format(now);
   const date = cap(new Intl.DateTimeFormat('pt-BR', { timeZone: tz, weekday: 'long', day: '2-digit', month: 'long' }).format(now));
+  const label = { listening: 'Ouvindo…', speaking: 'Falando…', thinking: 'Processando…', idle: 'Online' }[state];
   return (
-    <div className={`reactor reactor-${state}`} aria-label={`${time}, ${date}`}>
-      <svg viewBox="0 0 200 200" className="reactor-svg" aria-hidden="true">
-        <circle cx="100" cy="100" r="92" className="r-ring r1" />
-        <circle cx="100" cy="100" r="80" className="r-ring r2" />
-        <circle cx="100" cy="100" r="68" className="r-ring r3" />
-        <g className="r-ticks">
-          {Array.from({ length: 60 }, (_, i) => (
-            <line key={i} x1="100" y1="4" x2="100" y2={i % 5 === 0 ? 14 : 9} transform={`rotate(${i * 6} 100 100)`} />
-          ))}
-        </g>
-        <path className="r-arc a1" d="M100 20 A80 80 0 0 1 180 100" />
-        <path className="r-arc a2" d="M100 180 A80 80 0 0 1 20 100" />
-      </svg>
-      <div className="reactor-center">
-        <div className="reactor-time">{time}</div>
-        <div className="reactor-date">{date}</div>
-        <div className="reactor-state">{state === 'listening' ? 'Ouvindo…' : state === 'speaking' ? 'Falando…' : 'J.A.R.V.I.S'}</div>
+    <div className="reactor-wrap">
+      <Orb size={size} />
+      <div className="orb-clock">
+        <span className={`orb-state orb-state-${state}`}>● {label}</span>
+        <span className="orb-time">{time}</span>
+        <span className="orb-date">{date}</span>
       </div>
     </div>
   );
@@ -237,14 +239,18 @@ function CitySheet({ onClose }) {
   );
 }
 
-// ---------------------------------------------------------------- Finanças
+// ---------------------------------------------------------------- Finanças (gastos + saldo + rendimento)
 function FinancePanel({ data, setTab, onSheet }) {
   const s = data.stats;
   const cf = data.cashflow;
+  const { tz } = useApp();
   const monthName = new Intl.DateTimeFormat('pt-BR', { month: 'long' }).format(new Date());
   return (
-    <>
-      <div className="hero-card hud-panel" onClick={() => setTab('financas')}>
+    <section className="hud-panel group finance-panel">
+      <div className="hud-panel-title"><Landmark size={14} /> Finanças <span className="hud-tag">{monthName}</span>
+        <button className="link-btn small-link" onClick={() => setTab('financas')}>Detalhes</button>
+      </div>
+      <div className="hero-card" onClick={() => setTab('financas')}>
         <div className="hero-label">Gasto em {monthName}</div>
         <div className="hero-value">{brl(s.totals.month_cents)}</div>
         <div className="hero-sub">Previsão de fechamento: <strong>{brl(s.forecast.month_close_cents)}</strong></div>
@@ -255,19 +261,30 @@ function FinancePanel({ data, setTab, onSheet }) {
         </div>
       </div>
       {cf && (
-        <Group title="Saldo e rendimento">
+        <div className="finance-block">
+          <div className="finance-sub">Saldo e rendimento</div>
           <div className="mini-stats">
             <div><span>Saldo estimado</span><strong>{cf.balance.estimated_cents === null ? '—' : brl(cf.balance.estimated_cents)}</strong></div>
-            <div><span>Entradas no mês</span><strong className="pos">{brl(cf.month.income_cents)}</strong></div>
-            <div><span>Sobra no mês</span><strong className={cf.month.net_cents < 0 ? 'neg' : ''}>{brl(cf.month.net_cents)}</strong></div>
+            <div><span>Entradas</span><strong className="pos">{brl(cf.month.income_cents)}</strong></div>
+            <div><span>Sobra</span><strong className={cf.month.net_cents < 0 ? 'neg' : ''}>{brl(cf.month.net_cents)}</strong></div>
           </div>
           <div className="row-actions pad-row">
             <button className="btn small ghost" onClick={() => onSheet('balance')}><Landmark size={14} /> {cf.balance.accounts.length ? 'Atualizar saldo' : 'Informar saldo'}</button>
             <button className="btn small ghost" onClick={() => onSheet('income')}><Plus size={14} /> Nova entrada</button>
           </div>
-        </Group>
+        </div>
       )}
-    </>
+      <div className="finance-block">
+        <div className="finance-sub">Últimos gastos</div>
+        {data.recent_expenses.length ? data.recent_expenses.slice(0, 5).map((e) => (
+          <div key={e.id} className="finance-line">
+            <IconBadge name={e.category_icon} color={e.category_color} size={26} />
+            <span className="fl-desc">{e.description}<small>{relDay(e.date, tz)} · {e.category_name || ''}</small></span>
+            <span className="fl-val">{brl(e.amount_cents)}</span>
+          </div>
+        )) : <div className="muted small">Nenhum gasto ainda. Diga: "gastei 20 reais no almoço".</div>}
+      </div>
+    </section>
   );
 }
 

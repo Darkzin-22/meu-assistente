@@ -1,4 +1,5 @@
 // Voz do Jarvis: síntese de voz do próprio aparelho (gratuita, funciona offline).
+import { bumpLevel } from './audioLevel.js';
 // As preferências ficam salvas neste aparelho, porque as vozes disponíveis variam entre iPhone e computador.
 
 const KEY = 'assist.voice.v1';
@@ -83,6 +84,7 @@ export function speak(message, { force = false } = {}) {
     u.pitch = Number(s.pitch) || 0.85;
     window.dispatchEvent(new CustomEvent('jarvis:speaking', { detail: true }));
     u.onend = u.onerror = () => window.dispatchEvent(new CustomEvent('jarvis:speaking', { detail: false }));
+    u.onboundary = () => bumpLevel(0.75 + Math.random() * 0.25); // a esfera pulsa a cada palavra
     speechSynthesis.speak(u);
   } catch { /* ignore */ }
 }

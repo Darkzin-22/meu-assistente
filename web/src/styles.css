@@ -506,3 +506,31 @@ select { -webkit-appearance: none; appearance: none; background-image: linear-gr
   .hud-avatar { width: 56px; height: 56px; }
   .reactor-time { font-size: clamp(34px, 11vw, 48px); }
 }
+
+/* Esfera do Jarvis */
+.reactor-wrap { display: flex; flex-direction: column; align-items: center; margin: 0 auto 14px; }
+.orb { position: relative; display: grid; place-items: center; }
+.orb canvas { display: block; }
+.orb-clock { display: flex; flex-direction: column; align-items: center; gap: 2px; margin-top: -6px; }
+.orb-time { font-size: 30px; font-weight: 800; letter-spacing: .06em; font-variant-numeric: tabular-nums; color: var(--text); text-shadow: 0 0 16px rgba(255, 196, 72, .35); }
+.orb-date { font-size: 12.5px; color: var(--text2); }
+.orb-state { font-size: 10.5px; letter-spacing: .28em; text-transform: uppercase; color: #FFC448; }
+.orb-state-listening { color: #FF8A3C; }
+.orb-state-speaking { color: #FFE9A8; }
+
+/* Painel de finanças unificado */
+.finance-panel .hero-card { margin: 0 0 12px; padding: 14px; border-radius: 14px; }
+.finance-panel .hero-value { font-size: 34px; }
+.finance-block { border-top: 1px solid var(--sep); padding-top: 10px; margin-top: 4px; }
+.finance-block + .finance-block { margin-top: 10px; }
+.finance-sub { font-size: 11.5px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--text2); margin-bottom: 6px; }
+.finance-panel .mini-stats { padding: 4px 0 8px; border-bottom: 0; }
+.finance-panel .pad-row { padding: 0 0 2px; }
+.finance-line { display: flex; align-items: center; gap: 10px; padding: 6px 0; }
+.finance-line + .finance-line { border-top: 1px solid var(--sep); }
+.fl-desc { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: 14.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fl-desc small { font-size: 11.5px; color: var(--text2); }
+.fl-val { font-variant-numeric: tabular-nums; font-size: 14.5px; }
+.finance-panel .hero-chips { gap: 6px; }
+.finance-panel .hero-chips div { padding: 7px 8px; min-width: 0; }
+.finance-panel .hero-chips strong { font-size: 13px; overflow-wrap: anywhere; }
