@@ -512,11 +512,11 @@ select { -webkit-appearance: none; appearance: none; background-image: linear-gr
 .orb { position: relative; display: grid; place-items: center; }
 .orb canvas { display: block; }
 .orb-clock { display: flex; flex-direction: column; align-items: center; gap: 2px; margin-top: -6px; }
-.orb-time { font-size: 30px; font-weight: 800; letter-spacing: .06em; font-variant-numeric: tabular-nums; color: var(--text); text-shadow: 0 0 16px rgba(255, 196, 72, .35); }
+.orb-time { font-size: 30px; font-weight: 800; letter-spacing: .06em; font-variant-numeric: tabular-nums; color: var(--text); text-shadow: 0 0 16px rgba(0, 229, 255, .35); }
 .orb-date { font-size: 12.5px; color: var(--text2); }
-.orb-state { font-size: 10.5px; letter-spacing: .28em; text-transform: uppercase; color: #FFC448; }
-.orb-state-listening { color: #FF8A3C; }
-.orb-state-speaking { color: #FFE9A8; }
+.orb-state { font-size: 10.5px; letter-spacing: .28em; text-transform: uppercase; color: var(--blue); }
+.orb-state-listening { color: var(--text); }
+.orb-state-speaking { color: var(--text); text-shadow: 0 0 10px var(--blue); }
 
 /* Painel de finanças unificado */
 .finance-panel .hero-card { margin: 0 0 12px; padding: 14px; border-radius: 14px; }
@@ -534,3 +534,12 @@ select { -webkit-appearance: none; appearance: none; background-image: linear-gr
 .finance-panel .hero-chips { gap: 6px; }
 .finance-panel .hero-chips div { padding: 7px 8px; min-width: 0; }
 .finance-panel .hero-chips strong { font-size: 13px; overflow-wrap: anywhere; }
+
+/* Ícone de ondas sonoras no botão de falar */
+.wave-icon { display: block; }
+.wave-icon rect { fill: currentColor; transform-box: fill-box; transform-origin: center; }
+.mic.recording .wave-icon rect { animation: wave 0.9s ease-in-out infinite; }
+.mic.recording .wave-icon rect:nth-child(2n) { animation-delay: -.25s; }
+.mic.recording .wave-icon rect:nth-child(3n) { animation-delay: -.5s; }
+.mic.recording .wave-icon rect:nth-child(4n) { animation-delay: -.12s; }
+@keyframes wave { 0%, 100% { transform: scaleY(1); } 50% { transform: scaleY(.35); } }

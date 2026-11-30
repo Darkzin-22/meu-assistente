@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Mic, SendHorizontal, Check, TriangleAlert, Undo2, Pencil, Sparkles, CircleCheck, Info, CalendarPlus } from 'lucide-react';
+import { SendHorizontal, Check, TriangleAlert, Undo2, Pencil, Sparkles, CircleCheck, Info, CalendarPlus } from 'lucide-react';
 import { api, uid, brl, cap, IS_LOCAL } from './api.js';
 import { Sheet, Spinner, useToast } from './ui.jsx';
 import { useApp } from './context.js';
@@ -214,7 +214,7 @@ export default function VoiceDock() {
           onContextMenu={(e) => e.preventDefault()}
           aria-label="Segure para falar"
         >
-          {voice.state === 'transcribing' ? <Spinner size={26} /> : <Mic size={30} strokeWidth={2.2} />}
+          {voice.state === 'transcribing' ? <Spinner size={26} /> : <WaveIcon size={34} />}
         </button>
       </div>
 
@@ -222,6 +222,16 @@ export default function VoiceDock() {
         {current && <JarvisExchange ex={current} />}
       </Sheet>
     </>
+  );
+}
+
+/** Ícone de ondas sonoras (barras verticais simétricas). Anima enquanto grava. */
+function WaveIcon({ size = 32 }) {
+  const heights = [5, 10, 7, 14, 20, 14, 7, 10, 5];
+  return (
+    <svg className="wave-icon" width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
+      {heights.map((h, i) => <rect key={i} x={2.2 + i * 2.3} y={12 - h / 2} width="1.2" height={h} rx="0.6" />)}
+    </svg>
   );
 }
 

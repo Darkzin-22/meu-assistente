@@ -1,8 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
 import { sampleLevel } from './audioLevel.js';
 
-// Esfera holográfica dourada do Jarvis. Gira sozinha e reage à voz:
-// ouvindo (vermelho-dourado), falando (pulsa com as palavras) e em repouso (respiração lenta).
+// Esfera holográfica do Jarvis, na cor do sistema. Gira sozinha e reage à voz:
+// ouvindo (mais clara), falando (pulsa com as palavras) e em repouso (respiração lenta).
+
+// Cor da esfera = cor de destaque do sistema (variável --blue do tema).
+function themeColors() {
+  const hex = getComputedStyle(document.documentElement).getPropertyValue('--blue').trim() || '#00E5FF';
+  const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex);
+  const [r, g, b] = m ? [1, 2, 3].map((i) => parseInt(m[i], 16)) : [0, 229, 255];
+  const mix = (c, w) => Math.round(c + (255 - c) * w);
+  return { main: `${r}, ${g}, ${b}`, hot: `${mix(r, 0.7)}, ${mix(g, 0.7)}, ${mix(b, 0.7)}`, listen: `${mix(r, 0.35)}, ${mix(g, 0.35)}, ${mix(b, 0.35)}` };
+}
 
 const N_POINTS = 520;
 const N_RINGS = 7;
@@ -65,6 +74,8 @@ export default function Orb({ size = 300 }) {
     let raf = 0;
     let last = performance.now();
     let rotY = 0, rotRing = 0, energy = 0;
+    let themeKey = null;
+    let colors = themeColors();
 
     const draw = (nowMs) => {
       const dt = Math.min(0.05, (nowMs - last) / 1000);
@@ -79,13 +90,14 @@ export default function Orb({ size = 300 }) {
       const e = reduce ? energy * 0.4 : energy;
 
       const light = document.documentElement.dataset.theme === 'light';
+      if (themeKey !== document.documentElement.dataset.theme) { themeKey = document.documentElement.dataset.theme; colors = themeColors(); }
       const W = canvas.width, H = canvas.height;
       const cx = W / 2, cy = H / 2;
       const R = W * 0.27 * (1 + e * 0.1 + 0.015 * Math.sin(t * 1.3));
       const F = 3.2; // perspectiva
       // Cores: dourado; ao ouvir, puxa para âmbar-avermelhado
-      const gold = m === 'listening' ? '255, 150, 60' : '255, 196, 72';
-      const hot = '255, 238, 170';
+      const gold = m === 'listening' ? colors.listen : colors.main;
+      const hot = colors.hot;
 
       ctx.clearRect(0, 0, W, H);
       ctx.globalCompositeOperation = light ? 'source-over' : 'lighter';
