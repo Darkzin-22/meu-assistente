@@ -9,7 +9,8 @@ import * as rec from '../recurring.js';
 import * as ag from '../agenda.js';
 import * as cf from '../cashflow.js';
 import { parseLocal } from './parse-local.js';
-import { parseWithClaude, claudeAvailable } from './llm.js';
+import { parseWithClaude, claudeAvailable, chatWithClaude } from './llm.js';
+import { fetchWeather, weatherSentence } from '../weather.js';
 import { validateAction, action as mkAction } from './schema.js';
 import { nowUtcIso } from '../time.js';
 
@@ -59,6 +60,18 @@ export async function interpret(db, user, text) {
   return { engine: 'local', actions: parseLocal(text, ctx).actions };
 }
 
+// Memória curta da conversa livre (por usuário, 30 minutos).
+const chats = new Map();
+function chatHistory(userId) {
+  const c = chats.get(userId);
+  if (!c || Date.now() - c.at > 30 * 60 * 1000) return [];
+  return c.messages;
+}
+function rememberChat(userId, text, reply) {
+  const messages = [...chatHistory(userId), { role: 'user', content: text }, { role: 'assistant', content: reply }].slice(-8);
+  chats.set(userId, { at: Date.now(), messages });
+}
+
 /** Processa um comando de texto/voz completo. Idempotente por client_id. */
 export async function runCommand(db, user, text, { client_id = null, source = 'text' } = {}) {
   text = String(text || '').trim().slice(0, 2000);
@@ -67,14 +80,35 @@ export async function runCommand(db, user, text, { client_id = null, source = 't
     const prev = db.prepare(`SELECT response_json FROM commands WHERE user_id=? AND client_id=?`).get(user.id, client_id);
     if (prev?.response_json) return { ...JSON.parse(prev.response_json), replayed: true };
   }
-  const { engine, actions, fallback_reason } = await interpret(db, user, text);
-  const results = [];
+  let { engine, actions, fallback_reason } = await interpret(db, user, text);
+  // Clima para o resumo do dia (se a cidade estiver configurada).
+  let weather = null;
+  const loc = user.settings?.weather;
+  if (actions.some((a) => a.type === 'briefing') && loc?.lat !== undefined) {
+    try { weather = { ...(await fetchWeather(loc)), place: loc.name }; } catch { weather = null; }
+  }
+  let results = [];
   for (const a of actions) {
     try {
-      results.push(executeAction(db, user, a, { source }));
+      results.push(executeAction(db, user, a, { source, weather }));
     } catch (err) {
       results.push({ type: 'error', message: err instanceof AppError ? err.message : 'Erro ao executar o comando.', action: a });
       if (!(err instanceof AppError)) console.error(err);
+    }
+  }
+  // Não é um comando: conversa livre com a IA (se configurada).
+  if (results.length && results.every((r) => r.type === 'clarify')) {
+    if (claudeAvailable()) {
+      try {
+        const reply = await chatWithClaude(text, { name: (user.name || '').split(' ')[0], nowLabel: now(user.timezone).setLocale('pt-BR').toFormat("cccc, dd 'de' LLLL 'de' yyyy, HH:mm"), timezone: user.timezone, history: chatHistory(user.id) });
+        rememberChat(user.id, text, reply);
+        results = [{ type: 'answer', kind: 'chat', message: reply }];
+        engine = 'claude';
+      } catch (err) {
+        console.error('chat', err?.message || err);
+      }
+    } else {
+      results = [{ type: 'clarify', message: 'Esse não parece um comando de finanças ou agenda. Para conversar sobre qualquer assunto aqui no app, é preciso ativar a IA do Jarvis. Pela Siri, o atalho Jarvis já responde perguntas gerais.' }];
     }
   }
   const response = { text, engine, fallback_reason: fallback_reason || null, results, message: results.map((r) => r.message).filter(Boolean).join('\n') };
@@ -119,7 +153,7 @@ function expLabel(e, tz) {
   return `${e.description} — ${brl(e.amount_cents)} (${dateLabel(e.date, tz)})`;
 }
 
-export function executeAction(db, user, input, { confirmed = false, source = 'text' } = {}) {
+export function executeAction(db, user, input, { confirmed = false, source = 'text', weather = null } = {}) {
   const a = validateAction(input);
   const target_id = input.target_id ? Number(input.target_id) : null;
   const tz = user.timezone;
@@ -378,6 +412,7 @@ export function executeAction(db, user, input, { confirmed = false, source = 'te
       const greet = nowL.hour < 12 ? 'Bom dia' : nowL.hour < 18 ? 'Boa tarde' : 'Boa noite';
       const t = today(tz);
       const parts = [`${greet}${first ? `, ${first}` : ''}.`];
+      if (weather) parts.push(weatherSentence(weather, weather.place));
       const hhmm = nowL.toFormat('HH:mm');
       const todayEvs = ag.listEvents(db, user.id, { start: t, end: t }).filter((e) => e.status === 'scheduled' && (!e.time || e.time >= hhmm));
       if (todayEvs.length) parts.push(`Hoje você tem ${todayEvs.length === 1 ? 'um compromisso' : `${todayEvs.length} compromissos`}: ${todayEvs.slice(0, 4).map((e) => `${e.title}${e.time ? ` às ${e.time}` : ''}`).join(', ')}.`);

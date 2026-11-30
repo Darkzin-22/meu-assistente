@@ -140,10 +140,10 @@ function Main({ onLogout, offlineBoot }) {
   }, [refresh, toast]);
 
   const ctx = useMemo(() => ({
-    user: me?.user, caps: me?.capabilities, categories, version, refresh, reloadMe: loadMe, setTab,
+    user: me?.user, caps: me?.capabilities, categories, version, refresh, reloadMe: loadMe, setTab, tab,
     tz: me?.user?.timezone || 'America/Sao_Paulo', onLogout,
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }), [me, categories, version, refresh, loadMe, onLogout]);
+  }), [me, categories, version, refresh, loadMe, onLogout, tab]);
 
   const Current = TABS.find((t) => t.id === tab).C;
   return (

@@ -7,7 +7,7 @@ import rateLimit from '@fastify/rate-limit';
 import fastifyStatic from '@fastify/static';
 import { DateTime } from 'luxon';
 import { config, ROOT } from './config.js';
-import { AppError } from './errors.js';
+import { AppError, sanitizeProfileSettings } from './errors.js';
 import * as auth from './auth.js';
 import * as fin from './finance.js';
 import * as rec from './recurring.js';
@@ -36,7 +36,7 @@ export async function buildApp(db, { logger = false, serveStatic = true } = {}) 
     reply.header('X-Frame-Options', 'DENY');
     reply.header('Permissions-Policy', 'microphone=(self), camera=(), geolocation=()');
     if (!req.url.startsWith('/api/')) {
-      reply.header('Content-Security-Policy', "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'");
+      reply.header('Content-Security-Policy', "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self' https://api.open-meteo.com https://geocoding-api.open-meteo.com; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'");
     }
     return payload;
   });
@@ -129,6 +129,7 @@ export async function buildApp(db, { logger = false, serveStatic = true } = {}) 
       if (s.theme && ['dark', 'light', 'system'].includes(s.theme)) settings.theme = s.theme;
       if (typeof s.charge_notifications === 'boolean') settings.charge_notifications = s.charge_notifications;
       if (typeof s.voice_auto_send === 'boolean') settings.voice_auto_send = s.voice_auto_send;
+      sanitizeProfileSettings(s, settings);
       if (s.reminders !== undefined) {
         settings.reminders = s.reminders === null ? undefined : validateReminderRules(s.reminders);
         resync = true;

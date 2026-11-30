@@ -52,28 +52,36 @@ page.on('console', (m) => m.type() === 'error' && pageErrors.push(m.text()));
 const requests = [];
 page.on('request', (r) => requests.push(r.url()));
 
-const sheetText = () => page.locator('.sheet .assistant').innerText();
-async function textCommand(t) {
-  await page.fill('.dock-input input', t);
-  await page.press('.dock-input input', 'Enter');
-  await page.waitForSelector('.sheet .result', { timeout: 10000 });
+// A resposta aparece no console da tela inicial ou no painel (outras abas): ambos usam .assistant.
+const sheetText = () => page.locator('.assistant').first().innerText();
+const currentId = () => page.evaluate(() => document.querySelector('.assistant')?.dataset.id || null);
+async function waitExchange(prev) {
+  await page.waitForFunction((p) => {
+    const el = document.querySelector('.assistant');
+    return el && el.dataset.id !== p && el.dataset.loading === 'false' && el.querySelector('.result');
+  }, prev, { timeout: 10000 });
   await page.waitForTimeout(300);
   return sheetText();
 }
-async function closeSheet() {
-  await page.click('.sheet-head button[aria-label="Fechar"]');
-  await page.waitForTimeout(450);
+async function textCommand(t) {
+  const prev = await currentId();
+  await page.fill('.dock-input input', t);
+  await page.press('.dock-input input', 'Enter');
+  return waitExchange(prev);
 }
-async function holdMic(speech) {
+async function closeSheet() {
+  const b = page.locator('.sheet-head button[aria-label="Fechar"]');
+  if (await b.count()) { await b.first().click(); await page.waitForTimeout(450); }
+}
+async function holdMic(speech, ms = 900) {
+  const prev = await currentId();
   await page.evaluate((s) => { window.__nextSpeech = s; }, speech);
   const box = await page.locator('button.mic').boundingBox();
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.down();
-  await page.waitForTimeout(900);
+  await page.waitForTimeout(ms);
   await page.mouse.up();
-  await page.waitForSelector('.sheet .result', { timeout: 10000 });
-  await page.waitForTimeout(300);
-  return sheetText();
+  return waitExchange(prev);
 }
 
 await step('Primeira abertura pede só o nome (sem e-mail/senha)', async () => {
@@ -150,7 +158,7 @@ await step('Funciona sem internet (app e dados no aparelho)', async () => {
   await page2.fill('.dock-input input', 'gastei 15 reais de estacionamento');
   await page2.press('.dock-input input', 'Enter');
   await page2.waitForSelector('.result-done');
-  assert.match(await page2.locator('.sheet .assistant').innerText(), /Estacionamento — R\$\s?15,00/);
+  assert.match(await page2.locator('.assistant').first().innerText(), /Estacionamento — R\$\s?15,00/);
   await context.setOffline(false);
 });
 

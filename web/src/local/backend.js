@@ -4,7 +4,7 @@ import crypto from 'node:crypto';
 import { DateTime } from 'luxon';
 import { openLocalDb } from './sqlite.js';
 import { seedCategories, audit } from '../../../server/db-util.js';
-import { AppError } from '../../../server/errors.js';
+import { AppError, sanitizeProfileSettings } from '../../../server/errors.js';
 import * as fin from '../../../server/finance.js';
 import * as rec from '../../../server/recurring.js';
 import * as ag from '../../../server/agenda.js';
@@ -82,6 +82,7 @@ on('PATCH', '/api/me', ({ db, user, body }) => {
     const s = body.settings;
     if (s.theme && ['dark', 'light', 'system'].includes(s.theme)) settings.theme = s.theme;
     if (typeof s.voice_auto_send === 'boolean') settings.voice_auto_send = s.voice_auto_send;
+    sanitizeProfileSettings(s, settings);
     if (typeof s.calendar_prompt === 'boolean') settings.calendar_prompt = s.calendar_prompt;
     if (s.reminders !== undefined) { settings.reminders = s.reminders === null ? undefined : validateReminderRules(s.reminders); resync = true; }
     db.prepare(`UPDATE users SET settings_json=? WHERE id=?`).run(JSON.stringify(settings), USER_ID);

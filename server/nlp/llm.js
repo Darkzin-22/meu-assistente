@@ -138,3 +138,35 @@ function cleanNulls(a) {
   if (out.installments !== null && out.installments < 2) out.installments = null;
   return out;
 }
+
+// ---------------------------------------------------------------------------
+// Conversa livre (personalidade do Jarvis). Usada quando a fala não é um comando.
+// ---------------------------------------------------------------------------
+const CHAT_SYSTEM = `Você é o Jarvis, assistente pessoal, mordomo digital e amigo do usuário.
+Fale sempre em português do Brasil, com tom educado, caloroso, confiante e levemente espirituoso, como um mordomo leal e prestativo.
+Suas respostas serão FALADAS em voz alta: seja breve (no máximo 3 frases curtas), sem markdown, sem listas, sem emojis.
+Você não registra despesas nem compromissos nesta conversa. Se o usuário pedir isso, oriente-o a dizer o comando de forma direta, por exemplo: "gastei 20 reais no almoço" ou "marque dentista sexta às 15h".
+Se não souber algo atual (notícias, cotações de hoje, resultados), diga com franqueza que não tem acesso a essa informação em tempo real.`;
+
+/**
+ * Responde uma conversa livre. history = [{ role: 'user'|'assistant', content }].
+ * Retorna o texto ou lança erro (o chamador decide o que fazer).
+ */
+export async function chatWithClaude(text, { name, nowLabel, timezone, history = [] } = {}) {
+  const system = `${CHAT_SYSTEM}\nNome do usuário: ${name || 'não informado'}. Agora: ${nowLabel} (fuso ${timezone}).`;
+  const params = {
+    model: config.claudeModel,
+    max_tokens: 2000,
+    system,
+    output_config: { effort: config.claudeEffort },
+    messages: [...history.slice(-8), { role: 'user', content: text }],
+  };
+  const useFallbacks = FALLBACK_MODELS.has(config.claudeModel);
+  const res = useFallbacks
+    ? await getClient().beta.messages.create({ ...params, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' })
+    : await getClient().messages.create(params);
+  if (res.stop_reason === 'refusal') throw new Error('A IA recusou o pedido.');
+  const out = res.content.filter((b) => b.type === 'text').map((b) => b.text).join(' ').trim();
+  if (!out) throw new Error('Resposta vazia da IA.');
+  return out;
+}

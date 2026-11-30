@@ -4,6 +4,7 @@ import { api, urlB64ToUint8Array, brl, centsToInput, relDay, IS_LOCAL } from '..
 import { useApp } from '../context.js';
 import { Group, Row, Toggle, Segmented, Sheet, Field, Spinner, Empty, ColorPicker, useAsync, useToast, useConfirm } from '../ui.jsx';
 import { IconBadge, Icon, ICON_KEYS } from '../icons.jsx';
+import { voiceSettings, saveVoiceSettings, portugueseVoices, onVoicesReady, speak, ttsSupported } from '../speech.js';
 
 const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const isStandalone = window.matchMedia?.('(display-mode: standalone)').matches || navigator.standalone === true;
@@ -26,6 +27,8 @@ export default function SettingsPage() {
       {IS_LOCAL ? <LocalRemindersGroup /> : <NotificationsGroup />}
 
       {!IS_LOCAL && <JarvisGroup />}
+
+      <VoiceGroup />
 
       <Group title="Aparência">
         <div className="card-pad">
@@ -105,6 +108,35 @@ export default function SettingsPage() {
 
 function describeRules(rules = []) {
   return rules.filter((r) => r.enabled !== false).map((r) => (r.type === 'days' ? `${r.days}d antes às ${r.time}` : r.minutes >= 60 && r.minutes % 60 === 0 ? `${r.minutes / 60}h antes` : `${r.minutes} min antes`)).join(' · ') || 'Nenhum';
+}
+
+// ---------------------------------------------------------------- Voz do Jarvis
+function VoiceGroup() {
+  const [v, setV] = useState(voiceSettings());
+  const [voices, setVoices] = useState([]);
+  useEffect(() => onVoicesReady(() => setVoices(portugueseVoices())), []);
+  const set = (patch) => { const nv = { ...v, ...patch }; setV(nv); saveVoiceSettings(nv); };
+  if (!ttsSupported()) return null;
+  return (
+    <Group title="Voz do Jarvis" footer="As vozes vêm do seu aparelho. No iPhone, vozes mais naturais podem ser baixadas em Ajustes › Acessibilidade › Conteúdo Falado › Vozes › Português (Brasil).">
+      <Row icon={<IconBadge name="sparkles" color="#00B8D9" size={30} />} title="Falar as respostas">
+        <Toggle checked={v.enabled} onChange={(enabled) => set({ enabled })} />
+      </Row>
+      <div className="card-pad form">
+        <Field label="Voz">
+          <select value={v.voiceURI} onChange={(e) => set({ voiceURI: e.target.value })}>
+            <option value="">Automática (masculina, se houver)</option>
+            {voices.map((x) => <option key={x.voiceURI} value={x.voiceURI}>{x.name} ({x.lang})</option>)}
+          </select>
+        </Field>
+        <div className="grid2">
+          <Field label={`Tom: ${Number(v.pitch).toFixed(2)}`}><input type="range" min="0.5" max="1.3" step="0.05" value={v.pitch} onChange={(e) => set({ pitch: Number(e.target.value) })} /></Field>
+          <Field label={`Velocidade: ${Number(v.rate).toFixed(2)}`}><input type="range" min="0.7" max="1.4" step="0.05" value={v.rate} onChange={(e) => set({ rate: Number(e.target.value) })} /></Field>
+        </div>
+        <button className="btn ghost" onClick={() => speak('Às suas ordens. Todos os sistemas estão operando normalmente.', { force: true })}>Testar voz</button>
+      </div>
+    </Group>
+  );
 }
 
 // ---------------------------------------------------------------- Jarvis (Siri)

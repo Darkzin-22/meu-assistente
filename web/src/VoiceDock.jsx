@@ -3,6 +3,8 @@ import { Mic, SendHorizontal, Check, TriangleAlert, Undo2, Pencil, Sparkles, Cir
 import { api, uid, brl, cap, IS_LOCAL } from './api.js';
 import { Sheet, Spinner, useToast } from './ui.jsx';
 import { useApp } from './context.js';
+import { jarvisStore, useJarvis } from './jarvisStore.js';
+import { speak, stopSpeaking, unlockSpeech } from './speech.js';
 
 const SR = typeof window !== 'undefined' ? window.SpeechRecognition || window.webkitSpeechRecognition : null;
 
@@ -117,14 +119,15 @@ function useVoice({ serverTranscription, onText, onError }) {
 // ---------------------------------------------------------------------------
 
 export default function VoiceDock() {
-  const { caps, user, refresh, tz } = useApp();
+  const { caps, user, refresh, tab } = useApp();
   const toast = useToast();
   const [text, setText] = useState('');
-  const [sheet, setSheet] = useState(null); // { transcript, loading, response, source }
-  const [editing, setEditing] = useState(false);
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const { current } = useJarvis();
   const pressRef = useRef(0);
   const tapMode = useRef(false);
   const inputRef = useRef(null);
+  const inline = tab === 'inicio'; // na tela inicial, a conversa aparece no console (sem painel)
 
   const voice = useVoice({
     serverTranscription: caps?.transcription,
@@ -135,28 +138,35 @@ export default function VoiceDock() {
   async function submit(t, source = 'text') {
     t = (t || '').trim();
     if (!t) return;
+    unlockSpeech();
     const autoSend = source !== 'voice' || user?.settings?.voice_auto_send !== false;
-    setEditing(false);
-    if (!autoSend) { setSheet({ transcript: t, source, loading: false, response: null }); setEditing(true); return; }
-    setSheet({ transcript: t, source, loading: true, response: null });
+    const id = jarvisStore.start({ transcript: t, source });
+    if (!inline) setSheetOpen(true);
+    if (!autoSend) { jarvisStore.update(id, { loading: false, editing: true }); return; }
     setText('');
     const client_id = uid();
     try {
       const r = await api.queued('/api/command', { text: t, client_id, source }, t);
       if (r.queued) {
-        setSheet({ transcript: t, source, loading: false, response: { results: [{ type: 'answer', message: 'Sem internet: o comando foi salvo e será processado automaticamente quando a conexão voltar.' }] } });
+        jarvisStore.update(id, { loading: false, response: { results: [{ type: 'answer', message: 'Sem internet: o comando foi salvo e será processado automaticamente quando a conexão voltar.' }] } });
         return;
       }
-      setSheet({ transcript: t, source, loading: false, response: r });
+      jarvisStore.update(id, { loading: false, response: r });
+      speak(r.results.map((x) => x.message).filter(Boolean).join('\n'));
       if (r.results.some((x) => x.type === 'done')) refresh();
     } catch (err) {
-      setSheet({ transcript: t, source, loading: false, response: { results: [{ type: 'error', message: err.message }] } });
+      jarvisStore.update(id, { loading: false, response: { results: [{ type: 'error', message: err.message }] } });
     }
   }
+  // Permite que o console da tela inicial envie comandos (atalhos rápidos, correção do texto).
+  useEffect(() => { jarvisStore.submit = submit; });
+  useEffect(() => { if (inline) setSheetOpen(false); }, [inline]);
 
   // Pressionar e segurar
   const onDown = (e) => {
     e.preventDefault();
+    unlockSpeech();
+    stopSpeaking();
     if (voice.state === 'recording' && tapMode.current) { tapMode.current = false; voice.stop(); return; }
     if (voice.state !== 'idle') return;
     if (!voice.supported) { toast('Reconhecimento de voz indisponível neste navegador. Use o campo de texto (o ditado do teclado funciona).', { tone: 'warn', duration: 5000 }); inputRef.current?.focus(); return; }
@@ -171,6 +181,7 @@ export default function VoiceDock() {
     voice.stop();
   };
   useEffect(() => { if (voice.state === 'idle') tapMode.current = false; }, [voice.state]);
+  useEffect(() => { window.dispatchEvent(new CustomEvent('jarvis:listening', { detail: voice.state === 'recording' })); }, [voice.state]);
 
   const recording = voice.state === 'recording' || voice.state === 'starting';
 
@@ -198,39 +209,44 @@ export default function VoiceDock() {
         </button>
       </div>
 
-      <Sheet open={!!sheet} onClose={() => { setSheet(null); setEditing(false); }} title="Jarvis">
-        {sheet && (
-          <div className="assistant">
-            <div className="transcript">
-              <div className="transcript-label">{sheet.source === 'voice' ? 'Você disse' : 'Comando'}</div>
-              {editing ? (
-                <form onSubmit={(e) => { e.preventDefault(); submit(sheet.transcript, 'text'); }}>
-                  <textarea autoFocus rows={3} value={sheet.transcript} onChange={(e) => setSheet({ ...sheet, transcript: e.target.value })} />
-                  <div className="row-actions"><button className="btn primary" type="submit"><SendHorizontal size={16} /> Enviar</button></div>
-                </form>
-              ) : (
-                <div className="transcript-text" onClick={() => setEditing(true)}>
-                  “{sheet.transcript}” <button className="link-btn" aria-label="Corrigir transcrição"><Pencil size={14} /> Corrigir</button>
-                </div>
-              )}
-            </div>
-            {sheet.loading && <div className="thinking"><Spinner /> Entendendo…</div>}
-            {sheet.response?.results?.map((r, i) => (
-              <ResultCard key={i} result={r} tz={tz} onChange={(nr) => {
-                const results = [...sheet.response.results];
-                results[i] = nr;
-                setSheet({ ...sheet, response: { ...sheet.response, results } });
-              }} onRefresh={refresh} />
-            ))}
-            {sheet.response?.engine && (
-              <div className="engine-note">
-                {sheet.response.engine === 'claude' ? 'Interpretado pela IA (Claude)' : sheet.response.fallback_reason ? 'IA indisponível — interpretado localmente' : 'Interpretado localmente'}
-              </div>
-            )}
-          </div>
-        )}
+      <Sheet open={sheetOpen && !inline && !!current} onClose={() => setSheetOpen(false)} title="Jarvis">
+        {current && <JarvisExchange ex={current} />}
       </Sheet>
     </>
+  );
+}
+
+/** Uma troca com o Jarvis: o que você disse + as respostas (com confirmar, escolher, desfazer…). */
+export function JarvisExchange({ ex }) {
+  const { refresh, tz } = useApp();
+  const [editing, setEditing] = useState(!!ex.editing);
+  const [draft, setDraft] = useState(ex.transcript);
+  useEffect(() => { setEditing(!!ex.editing); setDraft(ex.transcript); }, [ex.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <div className="assistant" data-id={ex.id} data-loading={String(!!ex.loading)}>
+      <div className="transcript">
+        <div className="transcript-label">{ex.source === 'voice' ? 'Você disse' : 'Você'}</div>
+        {editing ? (
+          <form onSubmit={(e) => { e.preventDefault(); jarvisStore.submit?.(draft, 'text'); }}>
+            <textarea autoFocus rows={3} value={draft} onChange={(e) => setDraft(e.target.value)} />
+            <div className="row-actions"><button className="btn primary" type="submit"><SendHorizontal size={16} /> Enviar</button></div>
+          </form>
+        ) : (
+          <div className="transcript-text" onClick={() => setEditing(true)}>
+            “{ex.transcript}” <button className="link-btn" aria-label="Corrigir transcrição"><Pencil size={14} /> Corrigir</button>
+          </div>
+        )}
+      </div>
+      {ex.loading && <div className="thinking"><Spinner /> Processando…</div>}
+      {ex.response?.results?.map((r, i) => (
+        <ResultCard key={i} result={r} tz={tz} onChange={(nr) => { jarvisStore.setResult(ex.id, i, nr); speak(nr.message); }} onRefresh={refresh} />
+      ))}
+      {ex.response?.engine && (
+        <div className="engine-note">
+          {ex.response.engine === 'claude' ? 'Jarvis · IA (Claude)' : ex.response.fallback_reason ? 'IA indisponível — interpretado localmente' : 'Jarvis · interpretação local'}
+        </div>
+      )}
+    </div>
   );
 }
 

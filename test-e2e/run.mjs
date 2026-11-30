@@ -47,28 +47,36 @@ await context.addInitScript(() => {
 const page = await context.newPage();
 page.on('pageerror', (e) => console.log('   [erro na página]', e.message));
 
-const sheetText = () => page.locator('.sheet .assistant').innerText();
-async function textCommand(t) {
-  await page.fill('.dock-input input', t);
-  await page.press('.dock-input input', 'Enter');
-  await page.waitForSelector('.sheet .result', { timeout: 10000 });
+// A resposta aparece no console da tela inicial ou no painel (outras abas): ambos usam .assistant.
+const sheetText = () => page.locator('.assistant').first().innerText();
+const currentId = () => page.evaluate(() => document.querySelector('.assistant')?.dataset.id || null);
+async function waitExchange(prev) {
+  await page.waitForFunction((p) => {
+    const el = document.querySelector('.assistant');
+    return el && el.dataset.id !== p && el.dataset.loading === 'false' && el.querySelector('.result');
+  }, prev, { timeout: 10000 });
   await page.waitForTimeout(300);
   return sheetText();
 }
+async function textCommand(t) {
+  const prev = await currentId();
+  await page.fill('.dock-input input', t);
+  await page.press('.dock-input input', 'Enter');
+  return waitExchange(prev);
+}
 async function closeSheet() {
-  await page.click('.sheet-head button[aria-label="Fechar"]');
-  await page.waitForTimeout(400);
+  const b = page.locator('.sheet-head button[aria-label="Fechar"]');
+  if (await b.count()) { await b.first().click(); await page.waitForTimeout(450); }
 }
 async function holdMic(speech, ms = 900) {
+  const prev = await currentId();
   await page.evaluate((s) => { window.__nextSpeech = s; }, speech);
   const box = await page.locator('button.mic').boundingBox();
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.down();
   await page.waitForTimeout(ms);
   await page.mouse.up();
-  await page.waitForSelector('.sheet .result', { timeout: 10000 });
-  await page.waitForTimeout(300);
-  return sheetText();
+  return waitExchange(prev);
 }
 
 await step('Cadastro da conta', async () => {

@@ -161,3 +161,23 @@ test('personalidade: bom dia traz o resumo do dia; conversa simpática', async (
     setNow('2026-11-23T09:00:00-03:00');
   }
 });
+
+test('ajustes: foto e local do clima validados; resumo do dia inclui o clima', async () => {
+  const bad = await app.inject({ method: 'PATCH', url: '/api/me', headers: { cookie, 'x-requested-with': 'fetch', 'content-type': 'application/json' }, payload: JSON.stringify({ settings: { avatar: 'javascript:alert(1)' } }) });
+  assert.equal(bad.statusCode, 400);
+  const tiny = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+  let me = await web('PATCH', '/api/me', { settings: { avatar: tiny, weather: { name: 'São Paulo', lat: -23.55, lon: -46.63 } } });
+  assert.equal(me.user.settings.avatar, tiny);
+  assert.deepEqual(me.user.settings.weather, { name: 'São Paulo', lat: -23.55, lon: -46.63 });
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    assert.match(String(url), /api\.open-meteo\.com/);
+    return new Response(JSON.stringify({ current: { temperature_2m: 27.4, apparent_temperature: 29, relative_humidity_2m: 60, weather_code: 0, is_day: 1, wind_speed_10m: 8 }, daily: { temperature_2m_max: [31], temperature_2m_min: [19], precipitation_probability_max: [70] } }), { headers: { 'content-type': 'application/json' } });
+  };
+  try {
+    const r = await jarvis('Bom dia, Jarvis');
+    assert.match(r.resposta, /Agora faz 27 graus em São Paulo, com céu limpo\. Máxima de 31 e mínima de 19\. Chance de chuva de 70%/);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});

@@ -2,3 +2,4 @@
 export const claudeAvailable = () => false;
 export async function parseWithClaude() { throw new Error('IA indisponível na versão local'); }
 export function buildContext() { return ''; }
+export async function chatWithClaude() { throw new Error('IA indisponível na versão local'); }
