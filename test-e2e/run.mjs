@@ -41,6 +41,16 @@ await context.addInitScript(() => {
     stop() { clearTimeout(this._t); setTimeout(() => { this.onresult?.({ results: [Object.assign([{ transcript: window.__nextSpeech }], { isFinal: true })] }); this.onend?.(); }, 50); }
     abort() { this.onend?.(); }
   }
+  // Voz simulada: registra o que o Jarvis fala.
+  window.__spoken = [];
+  const fakeTTS = {
+    speaking: false, pending: false, paused: false,
+    getVoices: () => [],
+    speak(u) { this.speaking = true; window.__spoken.push(u.text); setTimeout(() => { u.onstart?.(); setTimeout(() => { this.speaking = false; u.onend?.(); }, 40); }, 10); },
+    cancel() { this.speaking = false; }, resume() {}, addEventListener() {}, removeEventListener() {},
+  };
+  Object.defineProperty(window, 'speechSynthesis', { value: fakeTTS, configurable: true });
+  if (!window.SpeechSynthesisUtterance) window.SpeechSynthesisUtterance = class { constructor(t) { this.text = t; } };
   window.SpeechRecognition = FakeSR;
   window.webkitSpeechRecognition = FakeSR;
 });
@@ -110,6 +120,19 @@ await step('Despesa por VOZ (pressionar e segurar o microfone)', async () => {
   assert.match(t, /Lanche — R\$\s?20,00 em Alimentação/);
   assert.match(t, /Gasolina — R\$\s?35,00 em Transporte e combustível/);
   await page.screenshot({ path: path.join(SHOTS, '02-voz-resultado.png') });
+  await closeSheet();
+});
+
+await step('Jarvis responde em voz alta (horas, conta, cumprimento)', async () => {
+  await page.evaluate(() => { window.__spoken = []; });
+  let t = await textCommand('Que horas são?');
+  assert.match(t, /Agora são \d+ hora/);
+  t = await textCommand('Quanto é 15 vezes 3,5?');
+  assert.match(t, /O resultado é 52,5/);
+  await page.waitForTimeout(400);
+  const spoken = (await page.evaluate(() => window.__spoken)).filter((x) => x.trim().length > 1);
+  assert.ok(spoken.some((x) => /Agora são/.test(x)), JSON.stringify(spoken));
+  assert.ok(spoken.some((x) => /52,5/.test(x)), JSON.stringify(spoken));
   await closeSheet();
 });
 

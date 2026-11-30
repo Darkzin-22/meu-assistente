@@ -4,8 +4,9 @@ import { api, uid, brl, cap, IS_LOCAL } from './api.js';
 import { Sheet, Spinner, useToast } from './ui.jsx';
 import { useApp } from './context.js';
 import { jarvisStore, useJarvis } from './jarvisStore.js';
-import { speak, stopSpeaking, unlockSpeech } from './speech.js';
+import { speak, stopSpeaking, unlockSpeech, setRecordMode, setPlaybackMode } from './speech.js';
 import { bumpLevel, startMeter, startOwnMicMeter, stopMeter, isAppleMobile } from './audioLevel.js';
+import { transcriptFromEvent } from './transcript.js';
 
 const SR = typeof window !== 'undefined' ? window.SpeechRecognition || window.webkitSpeechRecognition : null;
 
@@ -29,7 +30,7 @@ function useVoice({ serverTranscription, onText, onError }) {
 
   async function start() {
     if (state !== 'idle') return;
-    const r = (ref.current = { startedAt: Date.now(), stopRequested: false, chunks: [], text: '' });
+    const r = (ref.current = { startedAt: Date.now(), stopRequested: false, chunks: [], text: '', committed: '', holding: true, restarts: 0 });
     setLive('');
     setState('starting');
     navigator.vibrate?.(10);
@@ -52,17 +53,23 @@ function useVoice({ serverTranscription, onText, onError }) {
         rec.continuous = true;
         rec.maxAlternatives = 1;
         rec.onresult = (e) => {
-          let finalText = '', interim = '';
-          for (let i = 0; i < e.results.length; i++) {
-            const t = e.results[i][0].transcript;
-            if (e.results[i].isFinal) finalText += t; else interim += t;
-          }
-          r.text = (finalText + ' ' + interim).trim();
+          // Junta sem repetir palavras (o iPhone devolve o texto acumulado).
+          const session = transcriptFromEvent(e.results);
+          r.text = `${r.committed} ${session}`.trim();
           setLive(r.text);
           bumpLevel(0.55 + Math.random() * 0.3);
         };
         rec.onerror = (e) => { if (e.error !== 'aborted' && e.error !== 'no-speech') r.error = e.error; };
-        rec.onend = () => finishSR(r);
+        rec.onend = () => {
+          // O iPhone encerra o reconhecimento nas pausas: se você ainda está segurando o botão, volta a ouvir.
+          if (r.holding && !r.error && r.restarts < 6 && Date.now() - r.startedAt < 45000) {
+            r.committed = r.text;
+            r.restarts++;
+            try { rec.start(); return; } catch { /* não deu para reiniciar */ }
+          }
+          finishSR(r);
+        };
+        setRecordMode();
         rec.start();
         if (!isAppleMobile()) startOwnMicMeter(); // volume real da voz (no iPhone o Safari não permite junto)
       } else {
@@ -80,6 +87,7 @@ function useVoice({ serverTranscription, onText, onError }) {
   function stop() {
     const r = ref.current;
     if (!r) return;
+    r.holding = false;
     if (state === 'starting' || !(r.rec || r.sr)) { r.stopRequested = true; return; }
     navigator.vibrate?.(8);
     if (r.rec && r.rec.state !== 'inactive') r.rec.stop();
@@ -112,6 +120,7 @@ function useVoice({ serverTranscription, onText, onError }) {
 
   function finishSR(r) {
     stopMeter();
+    setPlaybackMode();
     setState('idle');
     if (r.error === 'not-allowed' || r.error === 'service-not-allowed') return onError('Permita o reconhecimento de voz e o microfone para o app nos Ajustes do iPhone.');
     const text = (r.text || '').trim();
@@ -174,8 +183,8 @@ export default function VoiceDock() {
   // Pressionar e segurar
   const onDown = (e) => {
     e.preventDefault();
-    unlockSpeech();
     stopSpeaking();
+    unlockSpeech();
     if (voice.state === 'recording' && tapMode.current) { tapMode.current = false; voice.stop(); return; }
     if (voice.state !== 'idle') return;
     if (!voice.supported) { toast('Reconhecimento de voz indisponível neste navegador. Use o campo de texto (o ditado do teclado funciona).', { tone: 'warn', duration: 5000 }); inputRef.current?.focus(); return; }

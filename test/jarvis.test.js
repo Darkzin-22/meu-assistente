@@ -120,7 +120,7 @@ test('conversa: vários compromissos → "o segundo" → confirmação', async (
 });
 
 test('pergunta geral → entendeu=false (o atalho usa a IA da Apple)', async () => {
-  for (const q of ['Qual a capital da Austrália?', 'Quanto é 2 mais 2?', 'Vai chover amanhã?']) {
+  for (const q of ['Qual a capital da Austrália?', 'Quem descobriu o Brasil?', 'Qual é o maior planeta do sistema solar?']) {
     const r = await jarvis(q);
     assert.equal(r.entendeu, false, q);
     assert.equal(r.modo, 'pergunta_geral');
@@ -179,5 +179,32 @@ test('ajustes: foto e local do clima validados; resumo do dia inclui o clima', a
     assert.match(r.resposta, /Agora faz 27 graus em São Paulo, com céu limpo\. Máxima de 31 e mínima de 19\. Chance de chuva de 70%/);
   } finally {
     globalThis.fetch = realFetch;
+  }
+});
+
+test('respostas do dia a dia sem IA: horas, data, conta, ajuda, piada e clima', async () => {
+  setNow('2026-11-30T16:20:00-03:00');
+  try {
+    let r = await jarvis('Que horas são?');
+    assert.equal(r.resposta, 'Agora são 16 horas e 20 minutos.');
+    r = await jarvis('Que dia é hoje?');
+    assert.match(r.resposta, /^Hoje é segunda-feira, 30 de novembro de 2026\.$/);
+    r = await jarvis('Quanto é 15 vezes 3,5?');
+    assert.equal(r.resposta, 'O resultado é 52,5.');
+    r = await jarvis('Calcule (10 + 5) dividido por 3');
+    assert.equal(r.resposta, 'O resultado é 5.');
+    r = await jarvis('O que você sabe fazer?');
+    assert.match(r.resposta, /Posso registrar/);
+    r = await jarvis('Conta uma piada');
+    assert.equal(r.modo, 'assistente');
+    assert.ok(r.resposta.length > 20);
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = async () => new Response(JSON.stringify({ current: { temperature_2m: 22, apparent_temperature: 22, relative_humidity_2m: 80, weather_code: 61, is_day: 1, wind_speed_10m: 5 }, daily: { temperature_2m_max: [24], temperature_2m_min: [18], precipitation_probability_max: [90] } }), { headers: { 'content-type': 'application/json' } });
+    try {
+      r = await jarvis('Vai chover hoje?');
+      assert.match(r.resposta, /Agora faz 22 graus em São Paulo, com chuva fraca.*Chance de chuva de 90%/);
+    } finally { globalThis.fetch = realFetch; }
+  } finally {
+    setNow('2026-11-23T09:00:00-03:00');
   }
 });

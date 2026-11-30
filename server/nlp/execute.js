@@ -60,6 +60,30 @@ export async function interpret(db, user, text) {
   return { engine: 'local', actions: parseLocal(text, ctx).actions };
 }
 
+/** Calcula + - * / e parênteses sem usar eval (seguro). Retorna null se a expressão for inválida. */
+export function evalMath(src) {
+  let i = 0;
+  const peek = () => src[i];
+  const num = () => {
+    const m = /^\d+(?:\.\d+)?/.exec(src.slice(i));
+    if (!m) throw new Error('num');
+    i += m[0].length;
+    return Number(m[0]);
+  };
+  const factor = () => {
+    if (peek() === '-') { i++; return -factor(); }
+    if (peek() === '(') { i++; const v = expr(); if (peek() !== ')') throw new Error(')'); i++; return v; }
+    return num();
+  };
+  const term = () => { let v = factor(); while (peek() === '*' || peek() === '/') { const op = src[i++]; const r = factor(); v = op === '*' ? v * r : v / r; } return v; };
+  const expr = () => { let v = term(); while (peek() === '+' || peek() === '-') { const op = src[i++]; const r = term(); v = op === '+' ? v + r : v - r; } return v; };
+  try {
+    const v = expr();
+    if (i !== src.length || !Number.isFinite(v)) return null;
+    return Math.round(v * 1e6) / 1e6;
+  } catch { return null; }
+}
+
 // Memória curta da conversa livre (por usuário, 30 minutos).
 const chats = new Map();
 function chatHistory(userId) {
@@ -84,7 +108,7 @@ export async function runCommand(db, user, text, { client_id = null, source = 't
   // Clima para o resumo do dia (se a cidade estiver configurada).
   let weather = null;
   const loc = user.settings?.weather;
-  if (actions.some((a) => a.type === 'briefing') && loc?.lat !== undefined) {
+  if (actions.some((a) => a.type === 'briefing' || (a.type === 'small_talk' && a.text === 'weather')) && loc?.lat !== undefined) {
     try { weather = { ...(await fetchWeather(loc)), place: loc.name }; } catch { weather = null; }
   }
   let results = [];
@@ -440,6 +464,25 @@ export function executeAction(db, user, input, { confirmed = false, source = 'te
         who: ['Sou o Jarvis, seu assistente pessoal. Cuido das suas finanças, da sua agenda e respondo o que você precisar.'],
         bye: [`Até mais${first ? `, ${first}` : ''}. Estarei aqui quando precisar.`, 'Até logo. Qualquer coisa, é só chamar.'],
       };
+      const nowL = now(tz);
+      if (a.text === 'time') return answer(`Agora são ${nowL.hour === 1 ? 'uma hora' : `${nowL.hour} horas`}${nowL.minute ? ` e ${nowL.minute} minuto${nowL.minute > 1 ? 's' : ''}` : ''}.`);
+      if (a.text === 'date') return answer(`Hoje é ${nowL.setLocale('pt-BR').toFormat("cccc, dd 'de' LLLL 'de' yyyy")}.`);
+      if (a.text === 'weather') {
+        if (weather) return answer(weatherSentence(weather, weather.place));
+        return answer(user.settings?.weather ? 'Não consegui consultar o clima agora. Tente de novo em instantes.' : 'Ainda não sei a sua cidade. Na tela inicial, toque em Definir no painel Ambiente e eu passo a informar o clima.');
+      }
+      if (a.text === 'help') return answer('Posso registrar seus gastos e entradas, controlar assinaturas e o seu saldo, marcar e remarcar compromissos com lembretes, dizer as horas e o clima, e fazer contas. Experimente: gastei 30 reais no almoço, ou marque dentista sexta às 15 horas.');
+      if (a.text === 'joke') return answer(pick([
+        'Por que o computador foi ao médico? Porque estava com vírus. Felizmente, eu estou vacinado.',
+        'Eu tentaria contar uma piada sobre orçamento, mas ela não cabe no seu.',
+        'Qual é o café preferido de um assistente virtual? O expresso, claro: respostas rápidas.',
+      ]));
+      if (a.text?.startsWith('math:')) {
+        const v = evalMath(a.text.slice(5));
+        if (v === null) return answer('Não consegui fazer essa conta. Pode repetir de outro jeito?');
+        const out = Number.isInteger(v) ? String(v) : v.toLocaleString('pt-BR', { maximumFractionDigits: 4 });
+        return answer(`O resultado é ${out}.`);
+      }
       return answer(pick(lines[a.text] || lines.howareyou));
     }
     case 'search': {

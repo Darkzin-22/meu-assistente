@@ -445,6 +445,18 @@ export function parseLocal(text, ctx) {
   if (/^(tchau|ate mais|ate logo|ate amanha|falou|boa noite e ate)\b/.test(plain)) return { actions: [action('small_talk', { text: 'bye' })] };
   if (/^(quem e voce|quem voce e|qual (e )?(o )?seu nome|o que voce (faz|e))\b/.test(plain)) return { actions: [action('small_talk', { text: 'who' })] };
   if (/^((e )?(tudo|td) (bem|bom|certo|joia|tranquilo)|como (voce )?(esta|vai)( voce)?|como vai|beleza)\s*$/.test(plain)) return { actions: [action('small_talk', { text: 'howareyou' })] };
+  // Perguntas do dia a dia que o Jarvis responde sem IA externa
+  if (/\b(que horas sao|que hora e|que horas e|horas agora|me (diga|fala|diz) as horas|sabe (que )?horas sao)\b/.test(plain)) return { actions: [action('small_talk', { text: 'time' })] };
+  if (/\b(que dia (e|eh) hoje|qual (e )?a data( de hoje)?|que data (e|eh) hoje|hoje (e|eh) que dia|em que dia estamos|qual (o )?dia da semana)\b/.test(plain)) return { actions: [action('small_talk', { text: 'date' })] };
+  if (/\b(como (esta|ta|vai estar|fica) o (tempo|clima)|previsao do tempo|vai chover|vai fazer (frio|calor|sol)|qual (e )?a temperatura|quantos graus|ta (frio|calor)|esta (frio|calor)|faz (frio|calor)|clima (de )?hoje|tempo (de )?hoje|como esta la fora)\b/.test(plain)) return { actions: [action('small_talk', { text: 'weather' })] };
+  if (/\b(o que voce (faz|sabe fazer|pode fazer|consegue fazer)|como (voce funciona|te uso|usar voce)|quais (sao )?(os )?(seus )?comandos|me ajuda|preciso de ajuda|ajuda)\b/.test(plain)) return { actions: [action('small_talk', { text: 'help' })] };
+  if (/\b(conta|conte|me conta|me conte|sabe) (uma )?piada\b|\bpiada\b/.test(plain)) return { actions: [action('small_talk', { text: 'joke' })] };
+  const mathQ = /^(?:(?:ok|ei|hey)\s+)?(?:jarvis[\s,!.]*)?(?:quanto (?:e|eh|da|fica)|calcul[ae]|qual (?:e )?o resultado de|faz a conta(?: de)?)\s+(.+?)[\s?!.]*$/.exec(n.trim());
+  if (mathQ) {
+    const expr = mathQ[1].replace(/\bmais\b/g, '+').replace(/\bmenos\b/g, '-').replace(/\b(vezes|x)\b/g, '*').replace(/\bdividido por\b|\bsobre\b/g, '/').replace(/(\d),(\d)/g, '$1.$2').replace(/\s+/g, '');
+    if (/^[\d.+\-*/()]+$/.test(expr) && /\d/.test(expr) && /[+\-*/]/.test(expr)) return { actions: [action('small_talk', { text: `math:${expr}` })] };
+  }
+
   const greet = /^(bom dia|boa tarde|boa noite|oi|ola|e ai|eai|fala|opa|hey|salve)\b\s*(jarvis)?\s*/;
   const asksSummary = /\b(resumo|como (esta|vai|ta) (o )?meu dia|o que (eu )?tenho (pra|para) hoje|minha agenda de hoje|novidades|status|me atualiza|me atualize)\b/;
   if (greet.test(plain)) {

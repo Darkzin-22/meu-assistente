@@ -144,16 +144,12 @@ function AudioDiagnostics() {
   }
   function testVoice() {
     if (!('speechSynthesis' in window)) { add('ERRO: voz não disponível'); return; }
-    const u = new SpeechSynthesisUtterance('Teste de voz do Jarvis. Se você está me ouvindo, está tudo certo.');
-    const v = speechSynthesis.getVoices().find((x) => /^pt-BR/i.test(x.lang));
-    if (v) u.voice = v;
-    u.lang = 'pt-BR';
-    u.onstart = () => add(`voz: começou (${u.voice?.name || 'voz padrão'})`);
-    u.onend = () => add('voz: terminou');
-    u.onerror = (e) => add(`voz ERRO: ${e.error}`);
-    speechSynthesis.cancel();
-    speechSynthesis.speak(u);
-    add('voz: pedido enviado');
+    add('voz: pedido enviado (mesmo caminho do Jarvis)');
+    speak('Teste de voz do Jarvis. Se você está me ouvindo, está tudo certo.', {
+      force: true,
+      hooks: { onstart: (name) => add(`voz: começou (${name})`), onend: () => add('voz: terminou'), onerror: (e) => add(`voz ERRO: ${e}`) },
+    });
+    setTimeout(() => add(`voz: estado — falando=${speechSynthesis.speaking} pendente=${speechSynthesis.pending} pausada=${speechSynthesis.paused}`), 1500);
   }
   return (
     <Group title="Diagnóstico de áudio" footer="Se o áudio não estiver funcionando direito, faça os dois testes e envie um print desta tela para o suporte.">
