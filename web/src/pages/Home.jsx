@@ -8,7 +8,6 @@ import { useApp } from '../context.js';
 import { Group, Row, Empty, Spinner, Sheet, Field, useAsync, useToast } from '../ui.jsx';
 import { IconBadge } from '../icons.jsx';
 import { Progress } from '../charts.jsx';
-import { IncomeSheet, BalanceSheet } from '../forms.jsx';
 import { JarvisExchange } from '../VoiceDock.jsx';
 import { useJarvis, jarvisStore } from '../jarvisStore.js';
 import Orb from '../Orb.jsx';
@@ -19,7 +18,6 @@ const WEATHER_ICON = { clear: Sun, partly: CloudSun, cloudy: Cloud, fog: CloudFo
 export default function Home() {
   const { version, user, tz, setTab, refresh } = useApp();
   const { data, loading, error } = useAsync(() => api.get('/api/dashboard'), [version]);
-  const [sheet, setSheet] = useState(null);
   if (!data && loading) return <div className="splash inline"><Spinner /></div>;
   if (!data) return <Empty title="Não foi possível carregar" text={error?.message} />;
   const first = (user?.name || '').split(' ')[0];
@@ -33,7 +31,7 @@ export default function Home() {
       <div className="hud-grid">
         <div className="hud-col hud-left">
           <WeatherPanel user={user} />
-          <FinancePanel data={data} setTab={setTab} onSheet={setSheet} />
+          <AlertsPanel data={data} tz={tz} refresh={refresh} />
         </div>
 
         <div className="hud-col hud-center">
@@ -43,12 +41,9 @@ export default function Home() {
 
         <div className="hud-col hud-right">
           <AgendaPanel events={data.upcoming_events} tz={tz} setTab={setTab} />
-          <AlertsPanel data={data} tz={tz} refresh={refresh} />
         </div>
       </div>
 
-      {sheet === 'income' && <IncomeSheet open onClose={() => setSheet(null)} />}
-      {sheet === 'balance' && <BalanceSheet open onClose={() => setSheet(null)} accounts={data.cashflow?.balance.accounts} />}
     </div>
   );
 }
@@ -263,55 +258,6 @@ function CitySheet({ onClose }) {
         <button type="button" className="btn ghost big" disabled={busy} onClick={useGps}><LocateFixed size={16} /> Usar minha localização</button>
       </form>
     </Sheet>
-  );
-}
-
-// ---------------------------------------------------------------- Finanças (gastos + saldo + rendimento)
-function FinancePanel({ data, setTab, onSheet }) {
-  const s = data.stats;
-  const cf = data.cashflow;
-  const { tz } = useApp();
-  const monthName = new Intl.DateTimeFormat('pt-BR', { month: 'long' }).format(new Date());
-  return (
-    <section className="hud-panel group finance-panel">
-      <div className="hud-panel-title"><Landmark size={14} /> Finanças <span className="hud-tag">{monthName}</span>
-        <button className="link-btn small-link" onClick={() => setTab('financas')}>Detalhes</button>
-      </div>
-      <div className="hero-card" onClick={() => setTab('financas')}>
-        <div className="hero-label">Gasto em {monthName}</div>
-        <div className="hero-value">{brl(s.totals.month_cents)}</div>
-        <div className="hero-sub">Previsão de fechamento: <strong>{brl(s.forecast.month_close_cents)}</strong></div>
-        <div className="hero-chips">
-          <div><span>Hoje</span><strong>{brl(s.totals.today_cents)}</strong></div>
-          <div><span>Semana</span><strong>{brl(s.totals.week_cents)}</strong></div>
-          <div><span>Ano</span><strong>{brl(s.totals.year_cents)}</strong></div>
-        </div>
-      </div>
-      {cf && (
-        <div className="finance-block">
-          <div className="finance-sub">Saldo e rendimento</div>
-          <div className="mini-stats">
-            <div><span>Saldo estimado</span><strong>{cf.balance.estimated_cents === null ? '—' : brl(cf.balance.estimated_cents)}</strong></div>
-            <div><span>Entradas</span><strong className="pos">{brl(cf.month.income_cents)}</strong></div>
-            <div><span>Sobra</span><strong className={cf.month.net_cents < 0 ? 'neg' : ''}>{brl(cf.month.net_cents)}</strong></div>
-          </div>
-          <div className="row-actions pad-row">
-            <button className="btn small ghost" onClick={() => onSheet('balance')}><Landmark size={14} /> {cf.balance.accounts.length ? 'Atualizar saldo' : 'Informar saldo'}</button>
-            <button className="btn small ghost" onClick={() => onSheet('income')}><Plus size={14} /> Nova entrada</button>
-          </div>
-        </div>
-      )}
-      <div className="finance-block">
-        <div className="finance-sub">Últimos gastos</div>
-        {data.recent_expenses.length ? data.recent_expenses.slice(0, 5).map((e) => (
-          <div key={e.id} className="finance-line">
-            <IconBadge name={e.category_icon} color={e.category_color} size={26} />
-            <span className="fl-desc">{e.description}<small>{relDay(e.date, tz)} · {e.category_name || ''}</small></span>
-            <span className="fl-val">{brl(e.amount_cents)}</span>
-          </div>
-        )) : <div className="muted small">Nenhum gasto ainda. Diga: "gastei 20 reais no almoço".</div>}
-      </div>
-    </section>
   );
 }
 

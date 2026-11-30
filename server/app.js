@@ -206,7 +206,10 @@ export async function buildApp(db, { logger = false, serveStatic = true } = {}) 
   app.delete('/api/expenses/:id', async (req) => fin.deleteExpense(db, req.user, Number(req.params.id)));
   app.post('/api/expenses/:id/restore', async (req) => fin.restoreExpense(db, req.user, Number(req.params.id)));
   app.delete('/api/expenses/:id/purge', async (req) => fin.purgeExpense(db, req.user, Number(req.params.id)));
-  app.get('/api/finance/stats', async (req) => fin.financeStats(db, req.user, { forecastFn: (a, b) => rec.forecast(db, req.user, a, b) }));
+  app.get('/api/finance/stats', async (req) => {
+    const t = today(req.user.timezone);
+    return { ...fin.financeStats(db, req.user, { forecastFn: (a, b) => rec.forecast(db, req.user, a, b) }), cashflow: { balance: cf.balanceSummary(db, req.user), month: cf.periodSummary(db, req.user, { start: `${t.slice(0, 8)}01`, end: t }) } };
+  });
   app.get('/api/finance/budgets', async (req) => ({ budgets: fin.budgetStatus(db, req.user) }));
 
   app.get('/api/export/expenses.csv', async (req, reply) => {

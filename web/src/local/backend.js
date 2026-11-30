@@ -130,7 +130,10 @@ on('PATCH', '/api/expenses/:id', ({ db, user, params, body }) => {
 on('DELETE', '/api/expenses/:id', ({ db, user, params }) => fin.deleteExpense(db, user, Number(params.id)));
 on('POST', '/api/expenses/:id/restore', ({ db, user, params }) => fin.restoreExpense(db, user, Number(params.id)));
 on('DELETE', '/api/expenses/:id/purge', ({ db, user, params }) => fin.purgeExpense(db, user, Number(params.id)));
-on('GET', '/api/finance/stats', ({ db, user }) => fin.financeStats(db, user, { forecastFn: (a, b) => rec.forecast(db, user, a, b) }));
+on('GET', '/api/finance/stats', ({ db, user }) => {
+  const t = today(user.timezone);
+  return { ...fin.financeStats(db, user, { forecastFn: (a, b) => rec.forecast(db, user, a, b) }), cashflow: { balance: cf.balanceSummary(db, user), month: cf.periodSummary(db, user, { start: `${t.slice(0, 8)}01`, end: t }) } };
+});
 on('GET', '/api/export/expenses.csv', ({ db, user, query }) => download(`despesas-${today(user.timezone)}.csv`, 'text/csv;charset=utf-8', ex.expensesCsv(db, USER_ID, expFilters(query))));
 
 on('GET', '/api/recurrences', ({ db, user }) => { rec.materializeCharges(db, user); return { recurrences: rec.listRecurrences(db, user), totals: rec.recurringTotals(db, user) }; });

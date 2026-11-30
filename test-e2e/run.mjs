@@ -79,6 +79,15 @@ async function holdMic(speech, ms = 900) {
   return waitExchange(prev);
 }
 
+
+// Total do mês (aba Finanças).
+async function monthTotal(pg = page) {
+  await pg.click('.tabbar button:has-text("Finanças")');
+  await pg.waitForSelector('.stat[data-k="month"] strong');
+  await pg.waitForTimeout(300);
+  return pg.locator('.stat[data-k="month"] strong').innerText();
+}
+
 await step('Cadastro da conta', async () => {
   await page.goto(BASE);
   await page.fill('input[placeholder="Seu nome"]', 'Eduardo');
@@ -86,7 +95,7 @@ await step('Cadastro da conta', async () => {
   await page.fill('input[type=password]', 'senha-segura-123');
   await page.screenshot({ path: path.join(SHOTS, '00-cadastro.png') });
   await page.click('button:has-text("Criar conta")');
-  await page.waitForSelector('.hero-card');
+  await page.waitForSelector('.reactor-wrap');
 });
 
 await step('Despesa por texto: "Hoje comprei um açaí de 8 reais."', async () => {
@@ -149,17 +158,17 @@ await step('Apagar exige confirmação', async () => {
   await closeSheet();
 });
 
-await step('Painel mostra totais corretos (12 + 35 = R$ 47,00)', async () => {
+await step('Totais corretos na aba Finanças (12 + 35 = R$ 47,00)', async () => {
   await page.click('.tabbar button:has-text("Início")');
-  await page.waitForSelector('.hero-value');
-  assert.match(await page.locator('.hero-value').innerText(), /R\$\s?47,00/);
+  await page.waitForSelector('.reactor-wrap');
   await page.screenshot({ path: path.join(SHOTS, '01-inicio.png') });
+  assert.match(await monthTotal(), /R\$\s?47,00/);
 });
 
 await step('Persistência após recarregar o app', async () => {
   await page.reload();
-  await page.waitForSelector('.hero-value');
-  assert.match(await page.locator('.hero-value').innerText(), /R\$\s?47,00/);
+  await page.waitForSelector('.tabbar');
+  assert.match(await monthTotal(), /R\$\s?47,00/);
 });
 
 await step('Tela Finanças (gráficos e histórico)', async () => {
@@ -190,15 +199,17 @@ await step('Tela Assinaturas', async () => {
   await page.screenshot({ path: path.join(SHOTS, '07-assinaturas.png') });
 });
 
-await step('Saldo e rendimento por comando aparecem no Início', async () => {
+await step('Saldo e rendimento por comando aparecem em Finanças', async () => {
   await page.click('.tabbar button:has-text("Início")');
-  await page.waitForSelector('.hero-value');
+  await page.waitForSelector('.reactor-wrap');
   let t = await textCommand('Meu saldo no Nubank é 2.000 reais');
   assert.match(t, /Saldo atualizado: Nubank — R\$\s?2\.000,00/);
   await closeSheet();
   t = await textCommand('Recebi 300 reais de um freela');
   assert.match(t, /Entrada registrada: Freela — R\$\s?300,00/);
   await closeSheet();
+  await page.click('.tabbar button:has-text("Finanças")');
+  await page.waitForSelector('.group:has-text("Saldo e rendimento")');
   await page.waitForTimeout(500);
   const box = await page.locator('.group:has-text("Saldo e rendimento")').innerText();
   assert.match(box, /2\.300,00/);
@@ -244,7 +255,7 @@ await step('Notificações: inscrição push e exibição pelo service worker', 
 
 await step('Lançamento offline é enfileirado e sincronizado ao reconectar', async () => {
   await page.click('.tabbar button:has-text("Início")');
-  await page.waitForSelector('.hero-value');
+  await page.waitForSelector('.reactor-wrap');
   await context.setOffline(true);
   await page.evaluate(() => window.dispatchEvent(new Event('offline')));
   const t = await textCommand('Gastei 15 reais de estacionamento');
@@ -255,7 +266,7 @@ await step('Lançamento offline é enfileirado e sincronizado ao reconectar', as
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
   await page.waitForFunction(() => !document.querySelector('.topbar')?.innerText.includes('na fila'), null, { timeout: 8000 });
   await page.waitForTimeout(800);
-  assert.match(await page.locator('.hero-value').innerText(), /R\$\s?62,00/);
+  assert.match(await monthTotal(), /R\$\s?62,00/);
 });
 
 await step('Tema claro', async () => {
@@ -263,7 +274,7 @@ await step('Tema claro', async () => {
   await page.click('.segmented button:has-text("Claro")');
   await page.waitForFunction(() => document.documentElement.dataset.theme === 'light');
   await page.click('.tabbar button:has-text("Início")');
-  await page.waitForSelector('.hero-value');
+  await page.waitForSelector('.reactor-wrap');
   await page.waitForTimeout(300);
   await page.screenshot({ path: path.join(SHOTS, '09-inicio-claro.png') });
 });

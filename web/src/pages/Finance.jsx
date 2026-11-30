@@ -5,7 +5,8 @@ import { useApp } from '../context.js';
 import { Group, Row, Empty, Spinner, Segmented, Sheet, Field, useAsync, useToast } from '../ui.jsx';
 import { IconBadge } from '../icons.jsx';
 import { BarChart, Donut, Progress } from '../charts.jsx';
-import { ExpenseSheet } from '../forms.jsx';
+import { ExpenseSheet, IncomeSheet, BalanceSheet } from '../forms.jsx';
+import { Landmark } from 'lucide-react';
 
 function rangeFor(period, tz, custom) {
   const t = todayISO(tz);
@@ -69,10 +70,12 @@ export default function Finance() {
         <div className="stat-grid">
           <div className="stat"><span>Hoje</span><strong>{brl(s.totals.today_cents)}</strong></div>
           <div className="stat"><span>Semana</span><strong>{brl(s.totals.week_cents)}</strong></div>
-          <div className="stat"><span>Mês</span><strong>{brl(s.totals.month_cents)}</strong></div>
+          <div className="stat" data-k="month"><span>Mês</span><strong>{brl(s.totals.month_cents)}</strong></div>
           <div className="stat"><span>Ano</span><strong>{brl(s.totals.year_cents)}</strong></div>
         </div>
       )}
+
+      {s?.cashflow && <CashflowGroup cf={s.cashflow} />}
 
       {s && (
         <Group title="Previsão do mês">
@@ -189,5 +192,24 @@ function TrashSheet({ onClose }) {
         </div>
       )}
     </Sheet>
+  );
+}
+
+function CashflowGroup({ cf }) {
+  const [sheet, setSheet] = useState(null);
+  return (
+    <Group title="Saldo e rendimento">
+      <div className="mini-stats">
+        <div><span>Saldo estimado</span><strong>{cf.balance.estimated_cents === null ? '—' : brl(cf.balance.estimated_cents)}</strong></div>
+        <div><span>Entradas no mês</span><strong className="pos">{brl(cf.month.income_cents)}</strong></div>
+        <div><span>Sobra no mês</span><strong className={cf.month.net_cents < 0 ? 'neg' : ''}>{brl(cf.month.net_cents)}</strong></div>
+      </div>
+      <div className="row-actions pad-row">
+        <button className="btn small ghost" onClick={() => setSheet('balance')}><Landmark size={14} /> {cf.balance.accounts.length ? 'Atualizar saldo' : 'Informar saldo'}</button>
+        <button className="btn small ghost" onClick={() => setSheet('income')}><Plus size={14} /> Nova entrada</button>
+      </div>
+      {sheet === 'income' && <IncomeSheet open onClose={() => setSheet(null)} />}
+      {sheet === 'balance' && <BalanceSheet open onClose={() => setSheet(null)} accounts={cf.balance.accounts} />}
+    </Group>
   );
 }

@@ -84,6 +84,15 @@ async function holdMic(speech, ms = 900) {
   return waitExchange(prev);
 }
 
+
+// Total do mês (aba Finanças).
+async function monthTotal(pg = page) {
+  await pg.click('.tabbar button:has-text("Finanças")');
+  await pg.waitForSelector('.stat[data-k="month"] strong');
+  await pg.waitForTimeout(300);
+  return pg.locator('.stat[data-k="month"] strong').innerText();
+}
+
 await step('Primeira abertura pede só o nome (sem e-mail/senha)', async () => {
   await page.goto(BASE);
   await page.waitForSelector('text=Começar');
@@ -91,7 +100,7 @@ await step('Primeira abertura pede só o nome (sem e-mail/senha)', async () => {
   await page.fill('input[placeholder="Como você quer ser chamado?"]', 'Eduardo');
   await page.screenshot({ path: path.join(SHOTS, 'local-00-inicio.png') });
   await page.click('button:has-text("Começar")');
-  await page.waitForSelector('.hero-card');
+  await page.waitForSelector('.reactor-wrap');
   assert.match(await page.locator('.large-title').innerText(), /Eduardo/i);
 });
 
@@ -129,10 +138,8 @@ await step('Assinatura, correção e exclusão com confirmação', async () => {
   await closeSheet();
 });
 
-await step('Painel: R$ 47,00 (12 + 35)', async () => {
-  await page.click('.tabbar button:has-text("Início")');
-  await page.waitForTimeout(400);
-  assert.match(await page.locator('.hero-value').innerText(), /R\$\s?47,00/);
+await step('Finanças: R$ 47,00 (12 + 35)', async () => {
+  assert.match(await monthTotal(), /R\$\s?47,00/);
   await page.screenshot({ path: path.join(SHOTS, 'local-02-painel.png') });
 });
 
@@ -140,21 +147,21 @@ await step('Dados continuam após fechar e reabrir o app', async () => {
   await page.close();
   const p2 = await context.newPage();
   await p2.goto(BASE);
-  await p2.waitForSelector('.hero-value');
-  assert.match(await p2.locator('.hero-value').innerText(), /R\$\s?47,00/);
+  await p2.waitForSelector('.tabbar');
+  assert.match(await monthTotal(p2), /R\$\s?47,00/);
   await p2.close();
 });
 
 const page2 = await context.newPage();
 await step('Funciona sem internet (app e dados no aparelho)', async () => {
   await page2.goto(BASE);
-  await page2.waitForSelector('.hero-value');
+  await page2.waitForSelector('.tabbar');
   await page2.waitForTimeout(1500); // service worker instala e guarda os arquivos
   await page2.reload();
-  await page2.waitForSelector('.hero-value');
+  await page2.waitForSelector('.tabbar');
   await context.setOffline(true);
   await page2.reload();
-  await page2.waitForSelector('.hero-value', { timeout: 10000 });
+  await page2.waitForSelector('.tabbar', { timeout: 10000 });
   await page2.fill('.dock-input input', 'gastei 15 reais de estacionamento');
   await page2.press('.dock-input input', 'Enter');
   await page2.waitForSelector('.result-done');
@@ -178,7 +185,7 @@ await step('.ics do compromisso tem os 4 alarmes', async () => {
   await p.goto(BASE);
   await p.fill('input[placeholder="Como você quer ser chamado?"]', 'Teste');
   await p.click('button:has-text("Começar")');
-  await p.waitForSelector('.hero-card');
+  await p.waitForSelector('.reactor-wrap');
   await p.fill('.dock-input input', 'Dia 25 de dezembro me lembre que tenho que passar no mercado às 4 da tarde');
   await p.press('.dock-input input', 'Enter');
   await p.waitForSelector('button:has-text("Adicionar ao Calendário")');
