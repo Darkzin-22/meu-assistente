@@ -113,6 +113,18 @@ export default function Orb({ size = 300 }) {
       ctx.arc(cx, cy, R * 1.7, 0, Math.PI * 2);
       ctx.fill();
 
+      // Varredura de radar
+      if (typeof ctx.createConicGradient === 'function') {
+        const sweep = ctx.createConicGradient(t * (1.1 + e * 2), cx, cy);
+        sweep.addColorStop(0, `rgba(${gold}, ${0.16 + e * 0.22})`);
+        sweep.addColorStop(0.09, `rgba(${gold}, 0)`);
+        sweep.addColorStop(1, `rgba(${gold}, 0)`);
+        ctx.fillStyle = sweep;
+        ctx.beginPath();
+        ctx.arc(cx, cy, R * 1.62, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
       // Partículas na superfície da esfera (girando em 3D)
       rotY += dt * (reduce ? 0.08 : 0.22 + e * 1.6);
       const tiltX = 0.38 + Math.sin(t * 0.17) * 0.12;
@@ -183,6 +195,25 @@ export default function Orb({ size = 300 }) {
         ctx.beginPath();
         ctx.moveTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
         ctx.lineTo(cx + Math.cos(a) * r2, cy + Math.sin(a) * r2);
+        ctx.stroke();
+      }
+
+      // Rótulos de graus girando + colchetes de mira nos cantos
+      ctx.fillStyle = `rgba(${gold}, ${0.45 + e * 0.3})`;
+      ctx.font = `${Math.round(8.5 * dpr)}px Orbitron, system-ui, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      for (let i = 0; i < 4; i++) {
+        const a = i * (Math.PI / 2) - t * 0.05;
+        ctx.fillText(String(i * 90).padStart(3, '0'), cx + Math.cos(a) * R * 1.68, cy + Math.sin(a) * R * 1.68);
+      }
+      const bl = W * 0.07, pad = W * 0.02;
+      ctx.strokeStyle = `rgba(${gold}, ${0.5 + e * 0.4})`;
+      ctx.lineWidth = 1.5 * dpr;
+      for (const [sx, sy] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) {
+        const x0 = sx > 0 ? pad : W - pad, y0 = sy > 0 ? pad : H - pad;
+        ctx.beginPath();
+        ctx.moveTo(x0, y0 + sy * bl); ctx.lineTo(x0, y0); ctx.lineTo(x0 + sx * bl, y0);
         ctx.stroke();
       }
 

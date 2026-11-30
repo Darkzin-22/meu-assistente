@@ -27,6 +27,7 @@ export default function Home() {
   return (
     <div className="page hud-home">
       <HudHeader user={user} first={first} tz={tz} />
+      <Telemetry data={data} tz={tz} />
       {data._offline && <div className="banner warn">Sem conexão — exibindo os últimos dados salvos.</div>}
 
       <div className="hud-grid">
@@ -91,6 +92,32 @@ function HudHeader({ user, first, tz }) {
         <h1 className="large-title">{greet}{first ? `, ${first}` : ''}</h1>
         <div className="hud-sub"><span className="hud-dot" /> Sistemas online · {user?.settings?.avatar ? 'Perfil verificado' : 'Toque no círculo para adicionar sua foto'}</div>
       </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- Telemetria (dados reais)
+function Telemetry({ data, tz }) {
+  const { caps } = useApp();
+  const [now, setNow] = useState(new Date());
+  const [online, setOnline] = useState(navigator.onLine);
+  useEffect(() => {
+    const t = setInterval(() => setNow(new Date()), 1000);
+    const on = () => setOnline(true), off = () => setOnline(false);
+    window.addEventListener('online', on); window.addEventListener('offline', off);
+    return () => { clearInterval(t); window.removeEventListener('online', on); window.removeEventListener('offline', off); };
+  }, []);
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
+  const evToday = data.upcoming_events.filter((e) => e.date === today).length;
+  const alerts = data.pending_charges.length + data.stats.budgets.filter((b) => b.pct >= 1).length;
+  const clock = new Intl.DateTimeFormat('pt-BR', { timeZone: tz, hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(now);
+  return (
+    <div className="hud-telemetry">
+      <span>Sys <b className={online ? 'tm-ok' : 'tm-warn'}>{online ? 'online' : 'offline'}</b></span>
+      <span>IA <b>{caps?.engine === 'claude' ? 'claude' : 'local'}</b></span>
+      <span>Agenda hoje <b>{evToday}</b></span>
+      <span>Alertas <b className={alerts ? 'tm-warn' : ''}>{alerts}</b></span>
+      <span className="tm-clock">{clock}</span>
     </div>
   );
 }

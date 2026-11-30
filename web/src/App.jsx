@@ -29,9 +29,34 @@ export default function App() {
   return (
     <ToastProvider>
       <ConfirmProvider>
+        <Boot />
         <Root />
       </ConfirmProvider>
     </ToastProvider>
+  );
+}
+
+/** Animação de inicialização (uma vez por sessão; não bloqueia toques). */
+function Boot() {
+  const [show, setShow] = useState(() => {
+    try { if (sessionStorage.getItem('assist.booted')) return false; sessionStorage.setItem('assist.booted', '1'); } catch { /* ignore */ }
+    return true;
+  });
+  useEffect(() => { if (show) { const t = setTimeout(() => setShow(false), 2600); return () => clearTimeout(t); } }, [show]);
+  if (!show) return null;
+  return (
+    <div className="boot" aria-hidden="true">
+      <div className="boot-inner">
+        <div className="boot-rings"><span /><span /><span /></div>
+        <div className="boot-title">J.A.R.V.I.S</div>
+        <div className="boot-bar"><i /></div>
+        <div className="boot-lines">
+          <div>Inicializando sistemas</div>
+          <div>Módulos: finanças · agenda · voz</div>
+          <div>Online</div>
+        </div>
+      </div>
+    </div>
   );
 }
 
