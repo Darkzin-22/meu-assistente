@@ -116,7 +116,7 @@ await step('Despesa por texto: "Hoje comprei um açaí de 8 reais."', async () =
 
 await step('Despesa por VOZ (pressionar e segurar o microfone)', async () => {
   const t = await holdMic('Gastei 20 reais em um lanche e 35 reais de gasolina');
-  assert.match(t, /você disse/i);
+  assert.match(t, /Gastei 20 reais em um lanche/);
   assert.match(t, /Lanche — R\$\s?20,00 em Alimentação/);
   assert.match(t, /Gasolina — R\$\s?35,00 em Transporte e combustível/);
   await page.screenshot({ path: path.join(SHOTS, '02-voz-resultado.png') });
@@ -204,7 +204,7 @@ await step('Tela Finanças (gráficos e histórico)', async () => {
 await step('Tela Agenda (calendário com ícones) e detalhes do compromisso', async () => {
   await page.click('.tabbar button:has-text("Agenda")');
   await page.waitForSelector('.month-grid');
-  await page.click('button[aria-label="Próximo"]');
+  for (let i = 0; i < 12 && !/dezembro/i.test(await page.locator('.cal-title').innerText()); i++) await page.click('button[aria-label="Próximo"]');
   await page.click('.day:not(.out) >> text="25"');
   await page.waitForSelector('text=Passar no mercado');
   await page.screenshot({ path: path.join(SHOTS, '05-agenda.png') });

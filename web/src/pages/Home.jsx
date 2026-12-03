@@ -85,7 +85,7 @@ function HudHeader({ user, first, tz }) {
       <input ref={fileRef} type="file" accept="image/*" hidden onChange={onPhoto} />
       <div className="hud-header-text">
         <h1 className="large-title">{greet}{first ? `, ${first}` : ''}</h1>
-        <div className="hud-sub"><span className="hud-dot" /> Sistemas online · {user?.settings?.avatar ? 'Perfil verificado' : 'Toque no círculo para adicionar sua foto'}</div>
+        <div className="hud-sub">{cap(new Intl.DateTimeFormat('pt-BR', { timeZone: tz, weekday: 'long', day: '2-digit', month: 'long' }).format(new Date()))}{user?.settings?.avatar ? '' : ' · toque no círculo para pôr sua foto'}</div>
       </div>
     </div>
   );
@@ -97,7 +97,7 @@ function Telemetry({ data, tz }) {
   const [now, setNow] = useState(new Date());
   const [online, setOnline] = useState(navigator.onLine);
   useEffect(() => {
-    const t = setInterval(() => setNow(new Date()), 1000);
+    const t = setInterval(() => setNow(new Date()), 60000);
     const on = () => setOnline(true), off = () => setOnline(false);
     window.addEventListener('online', on); window.addEventListener('offline', off);
     return () => { clearInterval(t); window.removeEventListener('online', on); window.removeEventListener('offline', off); };
@@ -105,14 +105,12 @@ function Telemetry({ data, tz }) {
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
   const evToday = data.upcoming_events.filter((e) => e.date === today).length;
   const alerts = data.pending_charges.length + data.stats.budgets.filter((b) => b.pct >= 1).length;
-  const clock = new Intl.DateTimeFormat('pt-BR', { timeZone: tz, hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(now);
   return (
     <div className="hud-telemetry">
-      <span>Sys <b className={online ? 'tm-ok' : 'tm-warn'}>{online ? 'online' : 'offline'}</b></span>
-      <span>IA <b>{caps?.engine === 'claude' ? 'claude' : 'local'}</b></span>
-      <span>Agenda hoje <b>{evToday}</b></span>
-      <span>Alertas <b className={alerts ? 'tm-warn' : ''}>{alerts}</b></span>
-      <span className="tm-clock">{clock}</span>
+      <span className={`tchip ${online ? 'tc-ok' : 'tc-bad'}`}><i />{online ? 'Online' : 'Sem internet'}</span>
+      <span className="tchip tc-agenda"><i />{evToday ? `${evToday} compromisso${evToday > 1 ? 's' : ''} hoje` : 'Agenda livre hoje'}</span>
+      <span className={`tchip ${alerts ? 'tc-alert' : 'tc-calm'}`}><i />{alerts ? `${alerts} alerta${alerts > 1 ? 's' : ''}` : 'Sem alertas'}</span>
+      <span className="tchip tc-muted">IA {caps?.engine === 'claude' ? 'Claude' : 'local'}</span>
     </div>
   );
 }
@@ -141,15 +139,13 @@ function Reactor({ tz }) {
     };
   }, []);
   const time = new Intl.DateTimeFormat('pt-BR', { timeZone: tz, hour: '2-digit', minute: '2-digit' }).format(now);
-  const date = cap(new Intl.DateTimeFormat('pt-BR', { timeZone: tz, weekday: 'long', day: '2-digit', month: 'long' }).format(now));
   const label = { listening: 'Ouvindo…', speaking: 'Falando…', thinking: 'Processando…', idle: 'Online' }[state];
   return (
     <div className="reactor-wrap">
       <Orb size={size} />
       <div className="orb-clock">
-        <span className={`orb-state orb-state-${state}`}>● {label}</span>
+        <span className={`orb-state orb-state-${state}`}>{state === 'idle' ? '\u00a0' : `● ${label}`}</span>
         <span className="orb-time">{time}</span>
-        <span className="orb-date">{date}</span>
       </div>
     </div>
   );
@@ -160,7 +156,7 @@ function ConsolePanel({ first }) {
   const { current, history } = useJarvis();
   const chips = ['Bom dia, Jarvis', 'Qual é meu saldo?', 'Quais compromissos tenho hoje?', 'Quanto gastei este mês?'];
   return (
-    <section className="hud-panel console group">
+    <section className="hud-panel console group tone-jarvis">
       <div className="hud-panel-title"><Sparkles size={14} /> Jarvis <span className="hud-tag">assistente</span>
         {(current || history.length > 0) && <button className="link-btn small-link" onClick={() => jarvisStore.clear()}><Trash2 size={12} /> Limpar</button>}
       </div>
@@ -200,7 +196,7 @@ function WeatherPanel({ user }) {
   }, [loc?.lat, loc?.lon]); // eslint-disable-line react-hooks/exhaustive-deps
   const Ico = w ? (w.kind === 'clear' && !w.isDay ? Moon : WEATHER_ICON[w.kind] || Cloud) : Cloud;
   return (
-    <section className="hud-panel weather group">
+    <section className="hud-panel weather group tone-weather">
       <div className="hud-panel-title"><MapPin size={14} /> Ambiente <span className="hud-tag">{loc ? loc.name : 'sem local'}</span>
         <button className="link-btn small-link" onClick={() => setEdit(true)}>{loc ? 'Trocar' : 'Definir'}</button>
       </div>
@@ -264,7 +260,7 @@ function CitySheet({ onClose }) {
 // ---------------------------------------------------------------- Agenda
 function AgendaPanel({ events, tz, setTab }) {
   return (
-    <Group title="Agenda" action={<button className="link-btn" onClick={() => setTab('agenda')}>Ver tudo</button>}>
+    <Group className="tone-agenda" title="Agenda" action={<button className="link-btn" onClick={() => setTab('agenda')}>Ver tudo</button>}>
       {events.length ? events.map((e) => (
         <Row key={e.id} icon={<IconBadge name={e.icon || e.category_icon} color={e.category_color} image={e.image} size={34} />} title={e.title}
           subtitle={<><Clock size={12} /> {relDay(e.date, tz)}{e.time ? ` · ${e.time}` : ' · dia inteiro'}</>}
@@ -284,7 +280,7 @@ function AlertsPanel({ data, tz, refresh }) {
   }
   const empty = !data.pending_charges.length && !over.length && !soon.length;
   return (
-    <Group title="Mensagens e alertas">
+    <Group className="tone-alert" title="Alertas">
       {data.pending_charges.slice(0, 5).map((ch) => (
         <Row key={`p${ch.id}`} icon={<IconBadge name="bell" color="#FF4D6D" size={32} />} title={ch.name} subtitle={`${ch.direction === 'income' ? 'A receber' : 'Venceu'} ${relDay(ch.due_date, tz).toLowerCase()} · ${brl(ch.amount_cents)}`}>
           <button className="btn small primary" onClick={() => confirmCharge(ch)}>{ch.direction === 'income' ? 'Recebi' : 'Paguei'}</button>
@@ -300,7 +296,7 @@ function AlertsPanel({ data, tz, refresh }) {
         <Row key={`s${o.recurrence_id}-${o.due_date}`} icon={<IconBadge name={o.category_icon || 'repeat'} color={o.category_color || '#7C5CFF'} size={32} />} title={o.name}
           subtitle={`${o.direction === 'income' ? 'Recebimento' : 'Vence'} ${relDay(o.due_date, tz).toLowerCase()}`} value={brl(o.amount_cents)} />
       ))}
-      {empty && <Empty icon={<Bell size={26} />} title="Nenhum alerta" text="Contas a vencer, recebimentos e orçamento aparecem aqui." />}
+      {empty && <div className="empty-line"><Bell size={15} /> Nenhum alerta no momento.</div>}
     </Group>
   );
 }

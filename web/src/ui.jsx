@@ -105,9 +105,9 @@ export function Segmented({ value, onChange, options }) {
   );
 }
 
-export function Group({ title, footer, children, action }) {
+export function Group({ title, footer, children, action, className = '' }) {
   return (
-    <section className="group">
+    <section className={`group ${className}`}>
       {(title || action) && <div className="group-title"><span>{title}</span>{action}</div>}
       <div className="group-body">{children}</div>
       {footer && <div className="group-footer">{footer}</div>}

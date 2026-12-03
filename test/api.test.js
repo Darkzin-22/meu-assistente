@@ -72,6 +72,7 @@ test('cadastro, login e proteção', async () => {
 test('despesa por comando: açaí de 8 reais', async () => {
   const r = await cmd('Hoje comprei um açaí de 8 reais.', { source: 'voice' });
   assert.equal(r.results[0].type, 'done');
+  assert.equal(r.ack, 'Certo, vou registrar sua despesa.');
   const e = r.results[0].data.expenses[0];
   assert.equal(e.description, 'Açaí');
   assert.equal(e.amount_cents, 800);

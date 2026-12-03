@@ -181,11 +181,11 @@ function Main({ onLogout, offlineBoot }) {
           </div>
           <button className="icon-btn" aria-label="Pesquisar" onClick={() => setSearch(true)}><Search size={22} /></button>
         </header>
-        <main className="content" key={tab}>
+        <main className="content" key={tab} data-tab={tab}>
           {me ? <Current /> : <div className="splash inline"><Spinner /></div>}
         </main>
         <VoiceDock />
-        <nav className="tabbar">
+        <nav className="tabbar" data-tab={tab}>
           {TABS.map((t) => (
             <button key={t.id} className={tab === t.id ? 'active' : ''} onClick={() => setTab(t.id)} aria-current={tab === t.id ? 'page' : undefined}>
               <t.icon size={24} strokeWidth={tab === t.id ? 2.4 : 1.9} />

@@ -55,7 +55,14 @@ export function speechText(message) {
     .map((l) => (/[.!?:]$/.test(l) ? l : `${l}.`))
     .join(' ')
     .replace(/\s—\s/g, ', ')
-    .replace(/\s*\(([^)]*)\)/g, ', $1');
+    .replace(/\s*\(([^)]*)\)/g, ', $1')
+    // "R$ 1.234,50" → "1234 reais e 50 centavos" (algumas vozes leem "R$" letra por letra)
+    .replace(/(-)?R\$\s?(\d{1,3}(?:\.\d{3})*|\d+),(\d{2})/g, (_, neg, int, cents) => {
+      const n = Number(int.replace(/\./g, ''));
+      const c = Number(cents);
+      const reais = n === 1 ? '1 real' : `${n} reais`;
+      return `${neg ? 'menos ' : ''}${n || !c ? reais : ''}${n && c ? ' e ' : ''}${c ? `${c} centavo${c > 1 ? 's' : ''}` : ''}`;
+    });
 }
 
 let unlocked = false;
@@ -63,7 +70,15 @@ let unlocked = false;
  * O iPhone só libera a voz depois de um toque do usuário: chame isto DENTRO de um toque
  * (e não cancele logo em seguida, senão o destrave pode não valer).
  */
+// Áudio silencioso de 0,1 s: tocá-lo num toque "acorda" o áudio do iPhone para mídia.
+const SILENT_WAV = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';
+let silentEl = null;
 export function unlockSpeech() {
+  try {
+    if (navigator.audioSession) navigator.audioSession.type = 'playback';
+    silentEl ||= Object.assign(new Audio(SILENT_WAV), { playsInline: true });
+    silentEl.play().catch(() => {});
+  } catch { /* ignore */ }
   if (unlocked || !ttsSupported()) return;
   try {
     const u = new SpeechSynthesisUtterance('.');
@@ -125,6 +140,10 @@ export function speak(message, { force = false, hooks = {} } = {}) {
         u.onerror = (e) => { clearTimeout(watchdog); setSpeaking(false); if (e.error !== 'interrupted' && e.error !== 'canceled') hooks.onerror?.(e.error); };
         speechSynthesis.speak(u);
       });
+      // Se a fala não começar, avisa (ex.: iPhone no modo silencioso ou voz bloqueada).
+      let started = false;
+      setTimeout(() => { if (!started && seq === speakSeq) window.dispatchEvent(new CustomEvent('jarvis:speech-failed')); }, 3000);
+      window.addEventListener('jarvis:speaking', function onS(e) { if (e.detail) { started = true; window.removeEventListener('jarvis:speaking', onS); } });
       // Alguns navegadores não avisam o fim da fala: destrava a animação depois de um tempo estimado.
       clearTimeout(watchdog);
       watchdog = setTimeout(() => setSpeaking(false), 1500 + text.length * 90);

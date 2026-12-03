@@ -60,6 +60,38 @@ export async function interpret(db, user, text) {
   return { engine: 'local', actions: parseLocal(text, ctx).actions };
 }
 
+/** Frase curta que o Jarvis fala antes do resultado, dizendo o que vai fazer. */
+const ACKS = {
+  create_expense: (n) => (n > 1 ? 'Certo, vou registrar suas despesas.' : 'Certo, vou registrar sua despesa.'),
+  update_expense: () => 'Certo, vou corrigir a despesa.',
+  delete_expense: () => 'Vou localizar a despesa para apagar.',
+  create_recurrence: (n, a) => (a.direction === 'income' ? 'Certo, vou cadastrar esse recebimento mensal.' : 'Certo, vou cadastrar essa cobrança recorrente.'),
+  update_recurrence: () => 'Vou atualizar a assinatura.',
+  cancel_recurrence: () => 'Vou cancelar a assinatura.',
+  pause_recurrence: () => 'Vou pausar a assinatura.',
+  resume_recurrence: () => 'Vou reativar a assinatura.',
+  pay_recurrence: () => 'Vou registrar o pagamento.',
+  create_event: () => 'Certo, vou agendar o compromisso.',
+  update_event: () => 'Vou remarcar o compromisso.',
+  cancel_event: () => 'Vou localizar o compromisso para desmarcar.',
+  complete_event: () => 'Vou marcar como concluído.',
+  create_income: () => 'Certo, vou registrar a entrada.',
+  set_balance: () => 'Vou atualizar seu saldo.',
+  query_balance: () => 'Consultando seu saldo.',
+  query_income: () => 'Calculando suas entradas e gastos.',
+  query_expenses: () => 'Consultando seus gastos.',
+  query_events: () => 'Verificando sua agenda.',
+  query_recurrences: () => 'Verificando suas assinaturas.',
+  forecast: () => 'Calculando a previsão.',
+  search: () => 'Pesquisando.',
+};
+function ackFor(actions, results) {
+  if (!actions.length || results.every((r) => r.type === 'clarify' || r.kind === 'chat')) return '';
+  const a = actions[0];
+  const f = ACKS[a.type];
+  return f ? f(actions.filter((x) => x.type === a.type).length, a) : '';
+}
+
 /** Calcula + - * / e parênteses sem usar eval (seguro). Retorna null se a expressão for inválida. */
 export function evalMath(src) {
   let i = 0;
@@ -135,7 +167,8 @@ export async function runCommand(db, user, text, { client_id = null, source = 't
       results = [{ type: 'clarify', message: 'Esse não parece um comando de finanças ou agenda. Para conversar sobre qualquer assunto aqui no app, é preciso ativar a IA do Jarvis. Pela Siri, o atalho Jarvis já responde perguntas gerais.' }];
     }
   }
-  const response = { text, engine, fallback_reason: fallback_reason || null, results, message: results.map((r) => r.message).filter(Boolean).join('\n') };
+  const ack = ackFor(actions, results);
+  const response = { text, engine, fallback_reason: fallback_reason || null, ack, results, message: results.map((r) => r.message).filter(Boolean).join('\n') };
   db.prepare(`INSERT OR IGNORE INTO commands (user_id, client_id, text, engine, response_json, created_at) VALUES (?,?,?,?,?,?)`)
     .run(user.id, client_id, text, engine, JSON.stringify(response), nowUtcIso());
   return response;

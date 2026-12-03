@@ -161,21 +161,38 @@ export default function VoiceDock() {
     setText('');
     const client_id = uid();
     window.dispatchEvent(new CustomEvent('jarvis:thinking', { detail: true }));
+    // Se demorar (ex.: IA), avisa que está processando.
+    const slow = setTimeout(() => speak('Um momento.'), 1300);
     try {
       const r = await api.queued('/api/command', { text: t, client_id, source }, t);
+      clearTimeout(slow);
       if (r.queued) {
         jarvisStore.update(id, { loading: false, response: { results: [{ type: 'answer', message: 'Sem internet: o comando foi salvo e será processado automaticamente quando a conexão voltar.' }] } });
         return;
       }
       jarvisStore.update(id, { loading: false, response: r });
-      speak(r.results.map((x) => x.message).filter(Boolean).join('\n'));
+      // Primeiro diz o que vai fazer, depois o resultado.
+      speak([r.ack, ...r.results.map((x) => x.message)].filter(Boolean).join('\n'));
       if (r.results.some((x) => x.type === 'done')) refresh();
     } catch (err) {
+      clearTimeout(slow);
       jarvisStore.update(id, { loading: false, response: { results: [{ type: 'error', message: err.message }] } });
     } finally {
       window.dispatchEvent(new CustomEvent('jarvis:thinking', { detail: false }));
     }
   }
+  // Se a voz não tocar, explica o motivo mais provável (uma vez por sessão).
+  useEffect(() => {
+    let warned = false;
+    const onFail = () => {
+      if (warned) return;
+      warned = true;
+      toast('🔇 Não consegui falar. Confira: iPhone fora do modo silencioso, volume alto e Ajustes › Voz do Jarvis › Testar voz.', { tone: 'warn', duration: 9000 });
+    };
+    window.addEventListener('jarvis:speech-failed', onFail);
+    return () => window.removeEventListener('jarvis:speech-failed', onFail);
+  }, [toast]);
+
   // Permite que o console da tela inicial envie comandos (atalhos rápidos, correção do texto).
   useEffect(() => { jarvisStore.submit = submit; });
   useEffect(() => { if (inline) setSheetOpen(false); }, [inline]);
