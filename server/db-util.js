@@ -190,6 +190,16 @@ export const MIGRATIONS = [
     last_used_at TEXT
   );
   `,
+  // v3 — memórias: fatos que o usuário pediu para o Jarvis lembrar
+  `
+  CREATE TABLE memories (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    text TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    UNIQUE (user_id, text)
+  );
+  `,
 ];
 
 

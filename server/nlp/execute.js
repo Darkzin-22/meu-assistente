@@ -8,8 +8,10 @@ import * as fin from '../finance.js';
 import * as rec from '../recurring.js';
 import * as ag from '../agenda.js';
 import * as cf from '../cashflow.js';
+import * as mem from '../memory.js';
 import { parseLocal } from './parse-local.js';
-import { parseWithClaude, claudeAvailable, chatWithClaude } from './llm.js';
+import { claudeAvailable, thinkWithClaude, canSearch, searchWithClaude, AI_OFF_MESSAGE } from './llm.js';
+import { isSureLocal } from './brain.js';
 import { fetchWeather, weatherSentence } from '../weather.js';
 import { validateAction, action as mkAction } from './schema.js';
 import { nowUtcIso } from '../time.js';
@@ -28,9 +30,7 @@ export function aiMode(user) {
 function buildCtx(db, user) {
   const tz = user.timezone;
   const n = now(tz);
-  const recs = db.prepare(`SELECT name, amount_cents, status, frequency FROM recurrences WHERE user_id=?`).all(user.id);
-  const upcoming = ag.upcomingEvents(db, user, 25);
-  const recent = fin.listExpenses(db, user.id, { start: addDays(today(tz), -10), limit: 25 });
+  const recs = db.prepare(`SELECT name, status FROM recurrences WHERE user_id=?`).all(user.id);
   return {
     timezone: tz,
     now: n,
@@ -39,25 +39,68 @@ function buildCtx(db, user) {
     categories: fin.listCategories(db, user.id, 'expense').map((c) => c.name),
     eventCategories: fin.listCategories(db, user.id, 'event').map((c) => c.name),
     recurrences: recs.filter((r) => r.status !== 'cancelled').map((r) => r.name),
-    recurrenceInfo: recs.map((r) => `${r.name} (${brl(r.amount_cents)}, ${r.status === 'active' ? 'ativa' : r.status === 'paused' ? 'pausada' : 'cancelada'})`),
-    upcomingInfo: upcoming.map((e) => `${e.title} em ${e.date}${e.time ? ' ' + e.time : ''}`),
-    recentExpenses: recent.map((e) => `${e.description} ${brl(e.amount_cents)} em ${e.date}`),
   };
 }
 
+/** Contexto completo para a IA: além de entender o comando, ela pode aconselhar com base nos dados reais. */
+function buildAiCtx(db, user, ctx) {
+  const t = ctx.today;
+  const day = (iso) => DateTime.fromISO(iso).setLocale('pt-BR').toFormat('ccc dd/LL');
+  const bal = cf.balanceSummary(db, user);
+  const month = cf.periodSummary(db, user, { start: `${t.slice(0, 8)}01`, end: t });
+  const stats = fin.financeStats(db, user, { forecastFn: (a, b) => rec.forecast(db, user, a, b) });
+  const prev = stats.months.at(-2);
+  const status = { active: 'ativa', paused: 'pausada', cancelled: 'cancelada' };
+  return {
+    ...ctx,
+    userName: (user.name || '').split(' ')[0],
+    city: user.settings?.weather?.name || null,
+    memories: mem.listMemories(db, user.id).slice(0, 60).map((m) => m.text),
+    financeInfo: [
+      bal.estimated_cents === null ? 'saldo não informado' : `saldo estimado ${brl(bal.estimated_cents)}`,
+      `neste mês: gastou ${brl(month.expense_cents)}, recebeu ${brl(month.income_cents)}, sobra ${brl(month.net_cents)}`,
+      prev?.total_cents ? `mês passado: gastou ${brl(prev.total_cents)}` : null,
+      `previsão de gastos no fechamento do mês: ${brl(stats.forecast.month_close_cents)}`,
+      ...stats.by_category.slice(0, 6).map((c) => `${c.name || 'Sem categoria'} ${brl(c.total)} no mês`),
+      ...fin.budgetStatus(db, user, t).map((b) => `orçamento de ${b.name}: ${brl(b.spent_cents)} de ${brl(b.budget_cents)}`),
+    ].filter(Boolean),
+    recurrenceInfo: rec.listRecurrences(db, user).map((r) => `${r.name} (${r.direction === 'income' ? 'renda, ' : ''}${brl(r.amount_cents)}, ${status[r.status] || r.status}${r.status === 'active' && r.next_due ? `, próxima ${day(r.next_due)}` : ''})`),
+    upcomingInfo: ag.upcomingEvents(db, user, 25).map((e) => `${e.title} em ${e.date} (${day(e.date)})${e.time ? ' às ' + e.time : ''}`),
+    recentExpenses: fin.listExpenses(db, user.id, { start: addDays(t, -10), limit: 25 }).map((e) => `${e.description} ${brl(e.amount_cents)} em ${e.date}`),
+    history: recentTurns(db, user.id),
+  };
+}
+
+/** Últimas trocas (até 6 horas), guardadas no próprio banco: a conversa continua entre aparelhos e reinícios. */
+function recentTurns(db, userId, limit = 8) {
+  const since = new Date(new Date(nowUtcIso()).getTime() - 6 * 3600 * 1000).toISOString();
+  return db.prepare(`SELECT text, response_json, created_at FROM commands WHERE user_id=? ORDER BY id DESC LIMIT ?`).all(userId, limit)
+    .filter((c) => new Date(c.created_at).getTime() >= new Date(since).getTime())
+    .reverse()
+    .map((c) => {
+      let msg = '';
+      try { msg = JSON.parse(c.response_json || '{}').message || ''; } catch { /* registro antigo */ }
+      return { user: c.text.slice(0, 400), jarvis: msg.slice(0, 500) };
+    });
+}
+
+/**
+ * Entende a mensagem. No modo automático, comandos simples são resolvidos na hora pelo interpretador local
+ * e todo o resto (conversa, conselhos, frases complexas) vai para a IA.
+ */
 export async function interpret(db, user, text) {
   const ctx = buildCtx(db, user);
-  const mode = aiMode(user);
-  if (mode === 'claude') {
-    try {
-      const r = await parseWithClaude(text, ctx);
-      return { engine: 'claude', actions: r.actions };
-    } catch (err) {
-      const r = parseLocal(text, ctx);
-      return { engine: 'local', fallback_reason: String(err.message || err), actions: r.actions };
-    }
+  const local = () => parseLocal(text, ctx).actions;
+  if (aiMode(user) !== 'claude') return { engine: 'local', actions: local() };
+  if ((user.settings?.ai_mode || 'auto') === 'auto') {
+    const actions = local();
+    if (isSureLocal(text, actions)) return { engine: 'local', actions };
   }
-  return { engine: 'local', actions: parseLocal(text, ctx).actions };
+  try {
+    return { engine: 'claude', ...(await thinkWithClaude(text, buildAiCtx(db, user, ctx))) };
+  } catch (err) {
+    return { engine: 'local', fallback_reason: String(err?.message || err), ai_message: err?.userMessage || 'A IA não respondeu agora. Comandos de finanças e agenda continuam funcionando; para conversar, tente de novo em instantes.', actions: local() };
+  }
 }
 
 /** Frase curta que o Jarvis fala antes do resultado, dizendo o que vai fazer. */
@@ -84,6 +127,8 @@ const ACKS = {
   query_recurrences: () => 'Verificando suas assinaturas.',
   forecast: () => 'Calculando a previsão.',
   search: () => 'Pesquisando.',
+  remember: () => 'Certo, vou guardar isso.',
+  query_memories: () => 'Vou ver o que tenho guardado.',
 };
 function ackFor(actions, results) {
   if (!actions.length || results.every((r) => r.type === 'clarify' || r.kind === 'chat')) return '';
@@ -116,18 +161,6 @@ export function evalMath(src) {
   } catch { return null; }
 }
 
-// Memória curta da conversa livre (por usuário, 30 minutos).
-const chats = new Map();
-function chatHistory(userId) {
-  const c = chats.get(userId);
-  if (!c || Date.now() - c.at > 30 * 60 * 1000) return [];
-  return c.messages;
-}
-function rememberChat(userId, text, reply) {
-  const messages = [...chatHistory(userId), { role: 'user', content: text }, { role: 'assistant', content: reply }].slice(-8);
-  chats.set(userId, { at: Date.now(), messages });
-}
-
 /** Processa um comando de texto/voz completo. Idempotente por client_id. */
 export async function runCommand(db, user, text, { client_id = null, source = 'text' } = {}) {
   text = String(text || '').trim().slice(0, 2000);
@@ -136,12 +169,13 @@ export async function runCommand(db, user, text, { client_id = null, source = 't
     const prev = db.prepare(`SELECT response_json FROM commands WHERE user_id=? AND client_id=?`).get(user.id, client_id);
     if (prev?.response_json) return { ...JSON.parse(prev.response_json), replayed: true };
   }
-  let { engine, actions, fallback_reason } = await interpret(db, user, text);
+  let { engine, actions, reply, web_query, fallback_reason, ai_message } = await interpret(db, user, text);
   // Clima para o resumo do dia (se a cidade estiver configurada).
   let weather = null;
   const loc = user.settings?.weather;
-  if (actions.some((a) => a.type === 'briefing' || (a.type === 'small_talk' && a.text === 'weather')) && loc?.lat !== undefined) {
-    try { weather = { ...(await fetchWeather(loc)), place: loc.name }; } catch { weather = null; }
+  const asked = actions.some((a) => a.type === 'small_talk' && a.text === 'weather');
+  if ((asked || actions.some((a) => a.type === 'briefing')) && loc?.lat !== undefined) {
+    try { weather = { ...(await fetchWeather(loc, { asked })), place: loc.name }; } catch { weather = null; }
   }
   let results = [];
   for (const a of actions) {
@@ -152,22 +186,28 @@ export async function runCommand(db, user, text, { client_id = null, source = 't
       if (!(err instanceof AppError)) console.error(err);
     }
   }
-  // Não é um comando: conversa livre com a IA (se configurada).
-  if (results.length && results.every((r) => r.type === 'clarify')) {
-    if (claudeAvailable()) {
-      try {
-        const reply = await chatWithClaude(text, { name: (user.name || '').split(' ')[0], nowLabel: now(user.timezone).setLocale('pt-BR').toFormat("cccc, dd 'de' LLLL 'de' yyyy, HH:mm"), timezone: user.timezone, history: chatHistory(user.id) });
-        rememberChat(user.id, text, reply);
-        results = [{ type: 'answer', kind: 'chat', message: reply }];
-        engine = 'claude';
-      } catch (err) {
-        console.error('chat', err?.message || err);
+  let ack = '';
+  if (engine === 'claude') {
+    if (!actions.length) {
+      // Conversa: a resposta da IA é o resultado (ou uma pesquisa na internet, se ela pediu e estiver disponível).
+      let chat = { type: 'answer', kind: 'chat', message: reply };
+      if (web_query && canSearch()) {
+        try {
+          const found = await searchWithClaude(web_query, text);
+          chat = { type: 'answer', kind: 'chat', message: found.text, sources: found.sources };
+        } catch (err) {
+          chat = { type: 'answer', kind: 'chat', message: err?.userMessage || 'Não consegui pesquisar agora. Tente de novo em instantes.' };
+        }
       }
-    } else {
-      results = [{ type: 'clarify', message: 'Esse não parece um comando de finanças ou agenda. Para conversar sobre qualquer assunto aqui no app, é preciso ativar a IA do Jarvis. Pela Siri, o atalho Jarvis já responde perguntas gerais.' }];
-    }
+      if (!chat.message) chat.message = 'Não consegui obter essa informação agora.';
+      results = [chat];
+    } else ack = (reply || '').slice(0, 220);
+  } else if (results.length && results.every((r) => r.type === 'clarify')) {
+    // Não é um comando e a IA não está disponível (ou falhou): explica o motivo com franqueza.
+    if (ai_message) results = [{ type: 'clarify', message: ai_message }];
+    else if (!claudeAvailable()) results = [{ type: 'clarify', message: AI_OFF_MESSAGE }];
   }
-  const ack = ackFor(actions, results);
+  ack ||= ackFor(actions, results);
   const response = { text, engine, fallback_reason: fallback_reason || null, ack, results, message: results.map((r) => r.message).filter(Boolean).join('\n') };
   db.prepare(`INSERT OR IGNORE INTO commands (user_id, client_id, text, engine, response_json, created_at) VALUES (?,?,?,?,?,?)`)
     .run(user.id, client_id, text, engine, JSON.stringify(response), nowUtcIso());
@@ -529,6 +569,24 @@ export function executeAction(db, user, input, { confirmed = false, source = 'te
       if (evs.length) msg += '\n' + evs.slice(0, 5).map((e) => `• ${evLabel(e, tz)}`).join('\n');
       if (recs.length) msg += '\n' + recs.slice(0, 5).map((r) => `• ${r.name} — ${brl(r.amount_cents)}`).join('\n');
       return answer(msg, { expenses: exps, events: evs, recurrences: recs });
+    }
+    // ------------------------------------------------------------ memórias
+    case 'remember': {
+      const r = mem.addMemory(db, user, a.text || a.description, src);
+      return done(r.already ? `Eu já sabia disso: ${r.memory.text}.` : `Guardado na memória: ${r.memory.text}.`, { memory: r.memory }, { kind: r.already ? 'memory_known' : 'memory_created' });
+    }
+    case 'forget': {
+      const c = target_id ? mem.listMemories(db, user.id).filter((m) => m.id === target_id) : mem.findMemories(db, user.id, a.text || a.target?.text);
+      if (!c.length) return { type: 'error', message: 'Não encontrei essa lembrança.' };
+      if (c.length > 1) return choose('Encontrei mais de uma lembrança. Qual devo esquecer?', c.slice(0, 8).map((m) => ({ label: m.text, action: { ...a, target_id: m.id } })));
+      if (!confirmed) return confirm(`Esquecer "${c[0].text}"?`, { ...a, target_id: c[0].id }, { memory: c[0] });
+      mem.deleteMemory(db, user, c[0].id, src);
+      return done(`Esquecido: ${c[0].text}.`, { memory: c[0] }, { kind: 'memory_deleted' });
+    }
+    case 'query_memories': {
+      const list = mem.listMemories(db, user.id);
+      if (!list.length) return answer('Ainda não guardei nada sobre você. Diga, por exemplo: lembre que eu prefiro reuniões de manhã.');
+      return answer(`Isto é o que você me pediu para lembrar:\n${list.slice(0, 12).map((m) => `• ${m.text}`).join('\n')}`, { memories: list });
     }
     case 'clarify':
     default:

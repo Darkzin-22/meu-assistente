@@ -10,6 +10,7 @@ import * as rec from '../../../server/recurring.js';
 import * as ag from '../../../server/agenda.js';
 import * as ex from '../../../server/exporters.js';
 import * as cf from '../../../server/cashflow.js';
+import * as mem from '../../../server/memory.js';
 import { runCommand, executeAction } from '../../../server/nlp/execute.js';
 import { toCents } from '../../../server/money.js';
 import { today, addDays, isValidZone, nowUtcIso } from '../../../server/time.js';
@@ -177,6 +178,9 @@ on('DELETE', '/api/incomes/:id', ({ db, user, params }) => cf.deleteIncome(db, u
 on('GET', '/api/accounts', ({ db, user }) => cf.balanceSummary(db, user));
 on('POST', '/api/accounts', ({ db, user, body }) => cf.setAccountBalance(db, user, { name: body.name, amount_cents: toCents(body.balance) }));
 on('DELETE', '/api/accounts/:id', ({ db, user, params }) => cf.deleteAccount(db, user, Number(params.id)));
+
+on('GET', '/api/memories', ({ db }) => ({ memories: mem.listMemories(db, USER_ID) }));
+on('DELETE', '/api/memories/:id', ({ db, user, params }) => mem.deleteMemory(db, user, Number(params.id)));
 
 on('GET', '/api/search', ({ db, query }) => {
   const q = String(query.q || '').trim();

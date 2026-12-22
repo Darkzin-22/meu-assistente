@@ -10,6 +10,7 @@ export const ACTION_TYPES = [
   'create_income', 'set_balance', 'query_balance', 'query_income',
   'query_expenses', 'query_events', 'query_recurrences', 'forecast', 'search',
   'briefing', 'small_talk',
+  'remember', 'forget', 'query_memories',
   'clarify',
 ];
 

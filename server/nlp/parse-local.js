@@ -457,6 +457,11 @@ export function parseLocal(text, ctx) {
     if (/^[\d.+\-*/()]+$/.test(expr) && /\d/.test(expr) && /[+\-*/]/.test(expr)) return { actions: [action('small_talk', { text: `math:${expr}` })] };
   }
 
+  // Memória: "guarde que…", "o que você sabe sobre mim?"
+  const keep = /^\s*(?:(?:ok|ei|hey)\s+)?(?:jarvis[\s,!.]*)?(?:guarde|guarda|memorize|memoriza|grave|grava)(?:\s+na\s+(?:sua\s+)?mem[oó]ria)?\s+que\s+(.+?)[\s.!]*$/i.exec(text || '');
+  if (keep) return { actions: [action('remember', { text: capitalize(keep[1]) })] };
+  if (/\bo que (voce|vc) (sabe|lembra|guardou|tem guardado) (sobre|de) mim\b/.test(plain)) return { actions: [action('query_memories')] };
+
   const greet = /^(bom dia|boa tarde|boa noite|oi|ola|e ai|eai|fala|opa|hey|salve)\b\s*(jarvis)?\s*/;
   const asksSummary = /\b(resumo|como (esta|vai|ta) (o )?meu dia|o que (eu )?tenho (pra|para) hoje|minha agenda de hoje|novidades|status|me atualiza|me atualize)\b/;
   if (greet.test(plain)) {

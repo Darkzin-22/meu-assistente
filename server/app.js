@@ -17,6 +17,7 @@ import * as ex from './exporters.js';
 import { expensesXlsx } from './xlsx.js';
 import { runCommand, executeAction, aiMode, _engineInfo } from './nlp/execute.js';
 import * as cf from './cashflow.js';
+import * as mem from './memory.js';
 import * as jarvis from './jarvis.js';
 import { transcribe, transcriptionAvailable } from './transcribe.js';
 import { toCents } from './money.js';
@@ -289,6 +290,10 @@ export async function buildApp(db, { logger = false, serveStatic = true } = {}) 
   app.get('/api/accounts', async (req) => cf.balanceSummary(db, req.user));
   app.post('/api/accounts', async (req) => cf.setAccountBalance(db, req.user, { name: req.body?.name, amount_cents: toCents(req.body?.balance) }));
   app.delete('/api/accounts/:id', async (req) => cf.deleteAccount(db, req.user, Number(req.params.id)));
+
+  // ---------------------------------------------------------------- Memórias do Jarvis
+  app.get('/api/memories', async (req) => ({ memories: mem.listMemories(db, req.user.id) }));
+  app.delete('/api/memories/:id', async (req) => mem.deleteMemory(db, req.user, Number(req.params.id)));
 
   // ---------------------------------------------------------------- Jarvis (Siri)
   app.post('/api/jarvis', { config: { rateLimit: { max: 60, timeWindow: '1 minute' } } }, async (req) => {

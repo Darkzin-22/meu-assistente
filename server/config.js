@@ -25,7 +25,7 @@ export const config = {
   allowSignup: env.ALLOW_SIGNUP === 'true',
   // IA (Claude) — chave fica só no servidor, nunca vai para o navegador.
   anthropicKey: env.ANTHROPIC_API_KEY || '',
-  claudeModel: env.AI_MODEL || 'claude-opus-5-5',
+  claudeModel: env.AI_MODEL || 'claude-opus-5-6',
   claudeEffort: env.AI_EFFORT || 'low',
   // Transcrição de áudio (opcional): Groq (barato/gratuito) ou OpenAI.
   groqKey: env.GROQ_API_KEY || '',
