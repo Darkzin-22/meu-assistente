@@ -13,12 +13,12 @@ const monthStart = (iso) => `${iso.slice(0, 8)}01`;
 const addMonths = (iso, n) => { const d = parseISO(monthStart(iso)); d.setUTCMonth(d.getUTCMonth() + n); return d.toISOString().slice(0, 10); };
 
 export default function Agenda() {
-  const { version, tz } = useApp();
+  const { version, tz, intent } = useApp();
   const today = todayISO(tz);
   const [view, setView] = useState('mes');
   const [cursor, setCursor] = useState(today);
   const [selected, setSelected] = useState(today);
-  const [openId, setOpenId] = useState(() => Number(new URLSearchParams(location.search).get('event')) || null);
+  const [openId, setOpenId] = useState(intent?.event || null);
   const [creating, setCreating] = useState(false);
 
   const range = useMemo(() => {
@@ -100,7 +100,7 @@ export default function Agenda() {
       <Sheet open={creating} onClose={() => setCreating(false)} title="Novo compromisso">
         {creating && <EventForm defaultDate={selected} onDone={() => setCreating(false)} />}
       </Sheet>
-      {openId && <EventDetail id={openId} onClose={() => { setOpenId(null); const u = new URL(location.href); u.searchParams.delete('event'); history.replaceState(null, '', u); }} />}
+      {openId && <EventDetail id={openId} onClose={() => setOpenId(null)} />}
     </div>
   );
 }

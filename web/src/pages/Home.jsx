@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  CalendarDays, Clock, Landmark, Plus, Bell, Camera, MapPin, Sun, Moon, CloudSun, Cloud, CloudFog, CloudDrizzle,
-  CloudRain, CloudSnow, CloudLightning, Droplets, Wind, Trash2, Sparkles, LocateFixed,
+  CalendarDays, Clock, Bell, Camera, MapPin, Sun, Moon, CloudSun, Cloud, CloudFog, CloudDrizzle,
+  CloudRain, CloudSnow, CloudLightning, Droplets, Wind, LocateFixed, RefreshCw, CalendarPlus, ReceiptText, Wallet, MessageCircle,
 } from 'lucide-react';
 import { api, brl, relDay, cap } from '../api.js';
 import { useApp } from '../context.js';
@@ -11,7 +11,7 @@ import { Progress } from '../charts.jsx';
 import { JarvisExchange } from '../VoiceDock.jsx';
 import { useJarvis, jarvisStore } from '../jarvisStore.js';
 import Orb from '../Orb.jsx';
-import { getWeather, findCity, currentPosition } from '../weatherClient.js';
+import { getWeather, findCity, currentPosition, refreshWeather, WEATHER_ON_DEMAND } from '../weatherClient.js';
 
 const WEATHER_ICON = { clear: Sun, partly: CloudSun, cloudy: Cloud, fog: CloudFog, drizzle: CloudDrizzle, rain: CloudRain, snow: CloudSnow, storm: CloudLightning };
 
@@ -23,27 +23,19 @@ export default function Home() {
   const first = (user?.name || '').split(' ')[0];
 
   return (
-    <div className="page hud-home">
-      <HudHeader user={user} first={first} tz={tz} />
-      <Telemetry data={data} tz={tz} />
-      {data._offline && <div className="banner warn">Sem conexão — exibindo os últimos dados salvos.</div>}
-
-      <div className="hud-grid">
-        <div className="hud-col hud-left">
-          <WeatherPanel user={user} />
-          <AlertsPanel data={data} tz={tz} refresh={refresh} />
-        </div>
-
-        <div className="hud-col hud-center">
-          <Reactor tz={tz} />
-          <ConsolePanel first={first} />
-        </div>
-
-        <div className="hud-col hud-right">
-          <AgendaPanel events={data.upcoming_events} tz={tz} setTab={setTab} />
-        </div>
+    <div className="page home">
+      <div className="stage">
+        <Hello user={user} first={first} tz={tz} />
+        {data._offline && <div className="banner warn">Sem conexão. Mostrando os últimos dados salvos.</div>}
+        <Presence tz={tz} />
+        <Conversation />
       </div>
 
+      <aside className="brief" aria-label="Hoje">
+        <WeatherPanel user={user} />
+        <AgendaPanel events={data.upcoming_events} tz={tz} setTab={setTab} />
+        <AlertsPanel data={data} tz={tz} refresh={refresh} />
+      </aside>
     </div>
   );
 }
@@ -59,7 +51,7 @@ async function resizePhoto(file, max = 320) {
   return c.toDataURL('image/jpeg', 0.85);
 }
 
-function HudHeader({ user, first, tz }) {
+function Hello({ user, first, tz }) {
   const { reloadMe } = useApp();
   const toast = useToast();
   const fileRef = useRef(null);
@@ -77,107 +69,107 @@ function HudHeader({ user, first, tz }) {
     e.target.value = '';
   }
   return (
-    <div className="hud-header">
-      <button className="hud-avatar" onClick={() => fileRef.current?.click()} aria-label="Trocar foto">
+    <div className="hello">
+      <button className="avatar" onClick={() => fileRef.current?.click()} aria-label={user?.settings?.avatar ? 'Trocar foto' : 'Adicionar sua foto'}>
         {user?.settings?.avatar ? <img src={user.settings.avatar} alt="" /> : <Camera size={22} />}
-        <span className="hud-avatar-ring" />
       </button>
       <input ref={fileRef} type="file" accept="image/*" hidden onChange={onPhoto} />
-      <div className="hud-header-text">
+      <div className="hello-text">
         <h1 className="large-title">{greet}{first ? `, ${first}` : ''}</h1>
-        <div className="hud-sub">{cap(new Intl.DateTimeFormat('pt-BR', { timeZone: tz, weekday: 'long', day: '2-digit', month: 'long' }).format(new Date()))}{user?.settings?.avatar ? '' : ' · toque no círculo para pôr sua foto'}</div>
+        <p>{cap(new Intl.DateTimeFormat('pt-BR', { timeZone: tz, weekday: 'long', day: 'numeric', month: 'long' }).format(new Date()))}</p>
       </div>
     </div>
   );
 }
 
-// ---------------------------------------------------------------- Telemetria (dados reais)
-function Telemetry({ data, tz }) {
-  const { caps } = useApp();
-  const [now, setNow] = useState(new Date());
-  const [online, setOnline] = useState(navigator.onLine);
-  useEffect(() => {
-    const t = setInterval(() => setNow(new Date()), 60000);
-    const on = () => setOnline(true), off = () => setOnline(false);
-    window.addEventListener('online', on); window.addEventListener('offline', off);
-    return () => { clearInterval(t); window.removeEventListener('online', on); window.removeEventListener('offline', off); };
-  }, []);
-  const today = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
-  const evToday = data.upcoming_events.filter((e) => e.date === today).length;
-  const alerts = data.pending_charges.length + data.stats.budgets.filter((b) => b.pct >= 1).length;
-  return (
-    <div className="hud-telemetry">
-      <span className={`tchip ${online ? 'tc-ok' : 'tc-bad'}`}><i />{online ? 'Online' : 'Sem internet'}</span>
-      <span className="tchip tc-agenda"><i />{evToday ? `${evToday} compromisso${evToday > 1 ? 's' : ''} hoje` : 'Agenda livre hoje'}</span>
-      <span className={`tchip ${alerts ? 'tc-alert' : 'tc-calm'}`}><i />{alerts ? `${alerts} alerta${alerts > 1 ? 's' : ''}` : 'Sem alertas'}</span>
-      <span className="tchip tc-muted">IA {caps?.engine === 'claude' ? 'Claude' : 'local'}</span>
-    </div>
-  );
-}
-
 // ---------------------------------------------------------------- Esfera do Jarvis + hora
-function Reactor({ tz }) {
+const STATE_LABEL = { listening: 'Ouvindo', speaking: 'Falando', thinking: 'Pensando' };
+/** Grande quando está em repouso; menor quando há conversa, para a resposta caber na primeira tela. */
+function orbSize(talking) {
+  const w = window.innerWidth, h = window.innerHeight;
+  if (w >= 980) return Math.round(Math.max(200, Math.min(talking ? 230 : 380, h * (talking ? 0.26 : 0.42))));
+  return Math.round(talking ? Math.min(190, w * 0.46) : Math.min(320, w * 0.74, h * 0.4));
+}
+function Presence({ tz }) {
+  const { current } = useJarvis();
+  const talking = Boolean(current);
   const [now, setNow] = useState(new Date());
   const [state, setState] = useState('idle');
-  const [size, setSize] = useState(() => (window.innerWidth >= 980 ? 380 : Math.min(330, Math.round(window.innerWidth * 0.84))));
+  const [size, setSize] = useState(() => orbSize(talking));
+  useEffect(() => {
+    const fit = () => setSize(orbSize(talking));
+    fit();
+    let w = window.innerWidth;
+    // No iPhone, a barra do Safari muda a altura ao rolar: só recalcula quando a largura muda.
+    const onResize = () => { if (window.innerWidth !== w || w >= 980) { w = window.innerWidth; fit(); } };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, [talking]);
   useEffect(() => {
     const t = setInterval(() => setNow(new Date()), 15000);
-    const onResize = () => setSize(window.innerWidth >= 980 ? 380 : Math.min(330, Math.round(window.innerWidth * 0.84)));
     const onListen = (e) => setState(e.detail ? 'listening' : 'idle');
     const onSpeak = (e) => setState(e.detail ? 'speaking' : 'idle');
     const onThink = (e) => setState((s) => (e.detail ? 'thinking' : s === 'thinking' ? 'idle' : s));
-    window.addEventListener('resize', onResize);
     window.addEventListener('jarvis:listening', onListen);
     window.addEventListener('jarvis:speaking', onSpeak);
     window.addEventListener('jarvis:thinking', onThink);
     return () => {
       clearInterval(t);
-      window.removeEventListener('resize', onResize);
       window.removeEventListener('jarvis:listening', onListen);
       window.removeEventListener('jarvis:speaking', onSpeak);
       window.removeEventListener('jarvis:thinking', onThink);
     };
   }, []);
   const time = new Intl.DateTimeFormat('pt-BR', { timeZone: tz, hour: '2-digit', minute: '2-digit' }).format(now);
-  const label = { listening: 'Ouvindo…', speaking: 'Falando…', thinking: 'Processando…', idle: 'Online' }[state];
   return (
-    <div className="reactor-wrap">
+    <div className={`reactor-wrap ${talking ? 'talking' : ''}`}>
       <Orb size={size} />
-      <div className="orb-clock">
-        <span className={`orb-state orb-state-${state}`}>{state === 'idle' ? '\u00a0' : `● ${label}`}</span>
-        <span className="orb-time">{time}</span>
-      </div>
+      <div className={`orb-label orb-label-${state}`} aria-live="polite">{STATE_LABEL[state] || <time>{time}</time>}</div>
     </div>
   );
 }
 
-// ---------------------------------------------------------------- Console de conversa
-function ConsolePanel({ first }) {
+// ---------------------------------------------------------------- Conversa
+const STARTERS = [
+  { icon: MessageCircle, text: 'Como está o meu dia?' },
+  { icon: Wallet, text: 'Quanto gastei este mês?' },
+  { icon: ReceiptText, text: 'Gastei 45 reais no almoço', fill: true },
+  { icon: CalendarPlus, text: 'Marque dentista sexta às 15h', fill: true },
+];
+function Conversation() {
   const { current, history } = useJarvis();
-  const chips = ['Bom dia, Jarvis', 'Qual é meu saldo?', 'Quais compromissos tenho hoje?', 'Quanto gastei este mês?'];
+  const ref = useRef(null);
+  // Mantém a conversa à vista: acima do campo de texto e abaixo do topo.
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || !current) return;
+    const r = el.getBoundingClientRect();
+    const dock = document.querySelector('.dock')?.getBoundingClientRect().top ?? window.innerHeight;
+    if (r.bottom <= dock - 8 && r.top >= 56) return;
+    const by = Math.min(r.top - 64, r.bottom - dock + 20);
+    const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    window.scrollBy({ top: by, behavior: calm || current.partial ? 'auto' : 'smooth' });
+  }, [current?.id, current?.loading, current?.partial]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (!current && !history.length) {
+    return (
+      <div className="starters">
+        {STARTERS.map(({ icon: I, text, fill }) => (
+          <button key={text} className="starter" onClick={() => (fill ? jarvisStore.fill?.(text) : jarvisStore.submit?.(text, 'text'))}><I size={18} /> {text}</button>
+        ))}
+      </div>
+    );
+  }
   return (
-    <section className="hud-panel console group tone-jarvis">
-      <div className="hud-panel-title"><Sparkles size={14} /> Jarvis <span className="hud-tag">assistente</span>
-        {(current || history.length > 0) && <button className="link-btn small-link" onClick={() => jarvisStore.clear()}><Trash2 size={12} /> Limpar</button>}
-      </div>
-      {history.length > 0 && (
-        <div className="console-history">
-          {history.slice(-4).map((h) => (
-            <div key={h.id} className="console-line">
-              <div className="cl-you">› {h.transcript}</div>
-              {h.reply && <div className="cl-jarvis">{h.reply}</div>}
-            </div>
-          ))}
+    <section className="console" aria-label="Conversa com o Jarvis">
+      {history.slice(-6).map((h) => (
+        <div key={h.id} className="turn">
+          <p className="turn-you">{h.transcript}</p>
+          {h.reply && <p className="turn-jarvis">{h.reply}</p>}
         </div>
-      )}
-      {current ? <JarvisExchange ex={current} /> : (
-        <div className="console-welcome">
-          <p>Olá{first ? `, ${first}` : ''}. Estou à disposição. Segure o microfone ou escreva: posso anotar gastos e faturas, marcar compromissos e responder suas perguntas.</p>
-        </div>
-      )}
-      <div className="console-chips">
-        {chips.map((c) => <button key={c} className="chip" onClick={() => jarvisStore.submit?.(c, 'text')}>{c}</button>)}
-      </div>
+      ))}
+      {current && <div ref={ref}><JarvisExchange ex={current} /></div>}
+      <button className="link-btn console-clear" onClick={() => jarvisStore.clear()}>Começar outra conversa</button>
     </section>
   );
 }
@@ -187,39 +179,50 @@ function WeatherPanel({ user }) {
   const loc = user?.settings?.weather;
   const [w, setW] = useState(null);
   const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
   const [edit, setEdit] = useState(false);
   useEffect(() => {
     let alive = true;
+    const load = () => {
+      setErr('');
+      if (loc) getWeather(loc).then((d) => alive && setW(d)).catch(() => alive && setErr('Clima indisponível agora.'));
+    };
+    load();
+    window.addEventListener('assist:weather', load);
+    return () => { alive = false; window.removeEventListener('assist:weather', load); };
+  }, [loc?.name, loc?.lat, loc?.lon]); // eslint-disable-line react-hooks/exhaustive-deps
+  async function ask() {
+    setBusy(true);
     setErr('');
-    if (loc) getWeather(loc).then((d) => alive && setW(d)).catch(() => alive && setErr('Clima indisponível agora.'));
-    return () => { alive = false; };
-  }, [loc?.lat, loc?.lon]); // eslint-disable-line react-hooks/exhaustive-deps
+    try { setW(await refreshWeather(loc)); } catch (e) { setErr(e.message); } finally { setBusy(false); }
+  }
   const Ico = w ? (w.kind === 'clear' && !w.isDay ? Moon : WEATHER_ICON[w.kind] || Cloud) : Cloud;
+  const has = (v) => v !== null && v !== undefined;
   return (
-    <section className="hud-panel weather group tone-weather">
-      <div className="hud-panel-title"><MapPin size={14} /> Ambiente <span className="hud-tag">{loc ? loc.name : 'sem local'}</span>
-        <button className="link-btn small-link" onClick={() => setEdit(true)}>{loc ? 'Trocar' : 'Definir'}</button>
-      </div>
+    <Group className="tone-weather weather" title="Clima" action={loc && <button className="link-btn" onClick={() => setEdit(true)}><MapPin size={15} /> {loc.name.split(',')[0]}</button>}>
       {!loc ? (
-        <button className="btn ghost" onClick={() => setEdit(true)}><LocateFixed size={16} /> Definir cidade para o clima</button>
+        <div className="weather-empty"><p>Escolha sua cidade para ver a temperatura e a previsão de chuva.</p><button className="btn ghost" onClick={() => setEdit(true)}><MapPin size={17} /> Escolher cidade</button></div>
       ) : !w ? (
-        <div className="muted small">{err || <Spinner size={16} />}</div>
+        <div className="weather-empty">
+          {err ? <p>{err}</p> : WEATHER_ON_DEMAND && !busy ? <p>Pesquiso o tempo agora quando você pedir.</p> : null}
+          {WEATHER_ON_DEMAND ? <button className="btn ghost" disabled={busy} onClick={ask}>{busy ? <Spinner size={17} /> : <RefreshCw size={17} />} {busy ? 'Pesquisando' : 'Ver o tempo agora'}</button> : !err && <Spinner size={18} />}
+        </div>
       ) : (
         <div className="weather-body">
-          <Ico size={46} className="weather-icon" />
-          <div>
-            <div className="weather-temp">{Math.round(w.temp)}°C</div>
-            <div className="weather-desc">{cap(w.desc)}</div>
+          <Ico size={44} strokeWidth={1.6} className="weather-icon" />
+          <div className="weather-main">
+            <div className="weather-temp">{Math.round(w.temp)}°</div>
+            <div className="weather-desc">{cap(w.desc)}{has(w.max) && has(w.min) ? <><br />{Math.round(w.min)}° a {Math.round(w.max)}°</> : ''}</div>
           </div>
           <div className="weather-meta">
-            {w.max !== null && <span>↑ {Math.round(w.max)}° ↓ {Math.round(w.min)}°</span>}
-            <span><Droplets size={12} /> {w.humidity}%{w.rain !== null ? ` · chuva ${w.rain}%` : ''}</span>
-            <span><Wind size={12} /> {Math.round(w.wind)} km/h</span>
+            {has(w.rain) && <span><CloudRain size={15} /> {w.rain}% de chuva</span>}
+            {has(w.humidity) && <span><Droplets size={15} /> {w.humidity}%</span>}
+            {has(w.wind) && <span><Wind size={15} /> {Math.round(w.wind)} km/h</span>}
           </div>
         </div>
       )}
       {edit && <CitySheet onClose={() => setEdit(false)} />}
-    </section>
+    </Group>
   );
 }
 
@@ -247,11 +250,13 @@ function CitySheet({ onClose }) {
     try { await save(await currentPosition()); } catch (err) { toast(err.message, { tone: 'warn' }); } finally { setBusy(false); }
   }
   return (
-    <Sheet open onClose={onClose} title="Local do clima">
+    <Sheet open onClose={onClose} title="Cidade do clima">
       <form className="form" onSubmit={search}>
         <Field label="Cidade"><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Ex.: São Paulo" autoFocus required /></Field>
-        <button className="btn primary big" disabled={busy}>{busy ? <Spinner size={18} /> : 'Buscar e salvar'}</button>
-        <button type="button" className="btn ghost big" disabled={busy} onClick={useGps}><LocateFixed size={16} /> Usar minha localização</button>
+        <button className="btn primary big" disabled={busy}>{busy ? <Spinner size={18} /> : 'Salvar cidade'}</button>
+        {WEATHER_ON_DEMAND
+          ? <p className="muted small">O Jarvis pesquisa o tempo desta cidade usando a IA do seu plano, só quando você pedir.</p>
+          : <button type="button" className="btn ghost big" disabled={busy} onClick={useGps}><LocateFixed size={17} /> Usar minha localização</button>}
       </form>
     </Sheet>
   );
@@ -260,12 +265,12 @@ function CitySheet({ onClose }) {
 // ---------------------------------------------------------------- Agenda
 function AgendaPanel({ events, tz, setTab }) {
   return (
-    <Group className="tone-agenda" title="Agenda" action={<button className="link-btn" onClick={() => setTab('agenda')}>Ver tudo</button>}>
+    <Group className="tone-agenda" title="Próximos compromissos" action={<button className="link-btn" onClick={() => setTab('agenda')}>Ver agenda</button>}>
       {events.length ? events.map((e) => (
         <Row key={e.id} icon={<IconBadge name={e.icon || e.category_icon} color={e.category_color} image={e.image} size={34} />} title={e.title}
-          subtitle={<><Clock size={12} /> {relDay(e.date, tz)}{e.time ? ` · ${e.time}` : ' · dia inteiro'}</>}
-          onClick={() => { history.replaceState(null, '', `?tab=agenda&event=${e.id}`); setTab('agenda'); }} />
-      )) : <Empty icon={<CalendarDays size={28} />} title="Agenda livre" text='Diga: "Marque dentista sexta às 15h".' />}
+          subtitle={<><Clock size={14} /> {relDay(e.date, tz)}{e.time ? ` · ${e.time}` : ' · dia inteiro'}</>}
+          onClick={() => setTab('agenda', { event: e.id })} />
+      )) : <Empty icon={<CalendarDays size={28} />} title="Agenda livre" text='Diga "marque dentista sexta às 15h" e eu anoto.' />}
     </Group>
   );
 }
@@ -280,7 +285,7 @@ function AlertsPanel({ data, tz, refresh }) {
   }
   const empty = !data.pending_charges.length && !over.length && !soon.length;
   return (
-    <Group className="tone-alert" title="Alertas">
+    <Group className="tone-alert" title="Contas e avisos">
       {data.pending_charges.slice(0, 5).map((ch) => (
         <Row key={`p${ch.id}`} icon={<IconBadge name="bell" color="#FF4D6D" size={32} />} title={ch.name} subtitle={`${ch.direction === 'income' ? 'A receber' : 'Venceu'} ${relDay(ch.due_date, tz).toLowerCase()} · ${brl(ch.amount_cents)}`}>
           <button className="btn small primary" onClick={() => confirmCharge(ch)}>{ch.direction === 'income' ? 'Recebi' : 'Paguei'}</button>
@@ -288,7 +293,7 @@ function AlertsPanel({ data, tz, refresh }) {
       ))}
       {over.map((b) => (
         <div key={`b${b.category_id}`} className="budget-row">
-          <div className="budget-top"><span><Bell size={13} /> Orçamento de {b.name}</span><span className={b.pct >= 1 ? 'neg' : 'warn-text'}>{brl(b.spent_cents)} / {brl(b.budget_cents)}</span></div>
+          <div className="budget-top"><span>Orçamento de {b.name}</span><span className={b.pct >= 1 ? 'neg' : 'warn-text'}>{brl(b.spent_cents)} / {brl(b.budget_cents)}</span></div>
           <Progress value={b.pct} />
         </div>
       ))}
@@ -296,7 +301,7 @@ function AlertsPanel({ data, tz, refresh }) {
         <Row key={`s${o.recurrence_id}-${o.due_date}`} icon={<IconBadge name={o.category_icon || 'repeat'} color={o.category_color || '#7C5CFF'} size={32} />} title={o.name}
           subtitle={`${o.direction === 'income' ? 'Recebimento' : 'Vence'} ${relDay(o.due_date, tz).toLowerCase()}`} value={brl(o.amount_cents)} />
       ))}
-      {empty && <div className="empty-line"><Bell size={15} /> Nenhum alerta no momento.</div>}
+      {empty && <div className="empty-line"><Bell size={17} /> Nada vencendo por enquanto.</div>}
     </Group>
   );
 }

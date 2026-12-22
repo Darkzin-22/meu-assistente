@@ -43,7 +43,7 @@ export function Sheet({ open, onClose, title, children, actions, tall = false })
   }, [open]);
   useEffect(() => {
     if (!open) return;
-    const onKey = (e) => e.key === 'Escape' && onClose?.();
+    const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); onClose?.(); } };
     window.addEventListener('keydown', onKey);
     document.body.classList.add('no-scroll');
     return () => { window.removeEventListener('keydown', onKey); document.body.classList.remove('no-scroll'); };

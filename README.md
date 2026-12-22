@@ -1,6 +1,6 @@
-# Meu Assistente — Finanças e Agenda Inteligente
+# Jarvis — assistente pessoal de finanças e agenda
 
-Um app pessoal para o iPhone (e o computador) em que você **segura o microfone, fala** e a despesa, a assinatura ou o compromisso é salvo no lugar certo.
+Um assistente para o celular e o computador: você **fala ou escreve**, e ele registra a despesa, a assinatura ou o compromisso no lugar certo, conversa e responde em voz alta.
 
 ## 📱 Instalar no iPhone (grátis)
 
@@ -17,17 +17,20 @@ Diga **"E aí Siri, Jarvis"** e fale: registra despesas e entradas, informa sald
 1. **[docs/ORACLE.md](docs/ORACLE.md)** — criar o servidor gratuito (instalação automática).
 2. **[docs/JARVIS.md](docs/JARVIS.md)** — criar o atalho "Jarvis" na Siri.
 
-Existem duas versões do mesmo código:
+Existem três versões do mesmo código. A versão **dentro do Claude** é a única em que a IA conversa sem chave de API: ela usa o plano Claude de quem abre a página, e o link é privado de cada pessoa.
 
-| | Versão local (GitHub Pages) | Versão com servidor (Fly.io etc.) |
-|---|---|---|
-| Custo | **Grátis** | ≈ US$ 2–4/mês |
-| Onde ficam os dados | No iPhone | No servidor (sincroniza iPhone e computador) |
-| Lembretes | Alarmes do Calendário do iPhone (1 toque por compromisso) | Notificações automáticas do app |
-| Jarvis (Siri) | — | ✅ |
-| Hospedagem | GitHub Pages | Oracle Cloud Always Free (grátis) ou Fly.io |
-| Interpretação | Local em português | Local ou IA Claude |
-| Exportação | CSV e backup | CSV, Excel e backup |
+| | Dentro do Claude | Versão local (GitHub Pages) | Versão com servidor (Fly.io etc.) |
+|---|---|---|---|
+| Custo | Incluído no plano Claude | **Grátis** | ≈ US$ 2–4/mês, mais o uso da IA |
+| Conversa com IA | ✅ Sem chave | — | ✅ Com `ANTHROPIC_API_KEY` |
+| Pesquisa na internet | ✅ | — | ✅ Com a chave |
+| Onde ficam os dados | Área privada da conta Claude (celular e computador) | Só no aparelho | No servidor (celular e computador) |
+| Lembretes | Arquivo para o Calendário (1 toque por compromisso) | Alarmes do Calendário do iPhone (1 toque por compromisso) | Notificações automáticas do app |
+| Jarvis (Siri) | — | — | ✅ |
+| Exportação | CSV e backup | CSV e backup | CSV, Excel e backup |
+| Como gerar | `npm run build:claude` | `npm run build:local` | `npm run build` |
+
+Para levar os dados de uma versão para outra: **Ajustes › Baixar backup completo** na antiga e **Ajustes › Restaurar backup** na nova.
 
 | Início | Voz → resultado | Agenda | Assinaturas |
 |---|---|---|---|
@@ -57,6 +60,7 @@ iPhone / computador (PWA React)          Servidor (Node.js + Fastify)           
 ```
 
 Princípios:
+- **O comando simples é resolvido na hora, sem IA.** Só vai para a IA o que o interpretador local não resolve com certeza.
 - **A IA nunca altera dados diretamente.** Ela só produz *ações estruturadas* (JSON) que são validadas por esquema e executadas por funções do servidor com regras de negócio (`server/nlp/execute.js`).
 - **Funciona sem IA.** Há um interpretador local em português (`server/nlp/parse-local.js`), gratuito e offline, que entende todos os exemplos do seu pedido. Se a IA estiver configurada e falhar, o app usa o local automaticamente.
 - **Chaves de API só no servidor.** O navegador nunca recebe nenhuma chave.
@@ -87,7 +91,7 @@ Se um dia você quiser notificações 100% locais, a mesma interface pode ser em
 | Serviço | Para quê | Custo estimado | Sem ele |
 |---|---|---|---|
 | **Hospedagem** (Fly.io região São Paulo, ou Oracle Cloud "Always Free", ou um computador em casa + Cloudflare Tunnel) | Manter o servidor ligado 24h e com HTTPS | Fly.io ≈ US$ 2–4/mês; Oracle/Cloudflare: grátis | Obrigatório (a não ser para testar no computador) |
-| **Claude (Anthropic)** — `ANTHROPIC_API_KEY` | Entender frases livres e incomuns | Padrão `claude-opus-5-5` (US$ 4 / US$ 20 por milhão de tokens): ≈ US$ 0,01–0,02 por comando → ~20 comandos/dia ≈ US$ 6–12/mês. Com `AI_MODEL=claude-haiku-5-5` (US$ 0,10 / 0,50): ≈ US$ 0,30/mês. | Usa o interpretador local (grátis) |
+| **Claude (Anthropic)** — `ANTHROPIC_API_KEY` | Entender frases livres e incomuns | Padrão `claude-opus-5-6` (US$ 4 / US$ 20 por milhão de tokens; exige retenção de dados de 30 dias na conta da API): ≈ US$ 0,01–0,02 por comando → ~20 comandos/dia ≈ US$ 6–12/mês. Com `AI_MODEL=claude-haiku-5-5` (US$ 0,10 / 0,50): ≈ US$ 0,30/mês. | Usa o interpretador local (grátis) |
 | **Groq Whisper** — `GROQ_API_KEY` | Transcrever o áudio no servidor (melhor qualidade que o do navegador) | Tem cota gratuita; depois ≈ centavos por hora de áudio | Usa o reconhecimento de voz do aparelho (grátis) |
 | **OpenAI** — `OPENAI_API_KEY` | Alternativa ao Groq para transcrição | ≈ US$ 0,003/min | Idem |
 | **Apple Push (APNs)** | Entregar as notificações | Grátis (nenhuma conta necessária para Web Push) | — |
@@ -203,7 +207,8 @@ Legenda: ✅ implementado e testado automaticamente · 🟡 implementado, teste 
 | Aviso no dia do vencimento das cobranças (10h) | ✅ |
 | Tema escuro (padrão) / claro / automático | ✅ |
 | Calendário assinável (webcal) e .ics por compromisso com alarmes | ✅ |
-| Interpretação pela IA Claude | 🟡 Testada contra uma imitação local da API (formato do pedido, validação, troca automática para o local em caso de erro). **Falta testar com uma chave real.** |
+| Versão dentro do Claude: conversa, voz, pesquisa na internet e dados iguais no celular e no computador | 🟡 Testada com o Claude simulado, em dois aparelhos ao mesmo tempo. **Falta usar com a conta real e no iPhone.** |
+| Interpretação pela IA Claude no servidor | 🟡 Testada contra uma imitação local da API (formato do pedido, validação, troca automática para o local em caso de erro). **Falta testar com uma chave real.** |
 | Transcrição no servidor (Groq/OpenAI) | 🟡 Código pronto; **não testado sem chave**. |
 | Login com mais de um usuário / compartilhamento | ⏳ (há suporte no banco; cadastro extra fica bloqueado por padrão — `ALLOW_SIGNUP=true` libera) |
 | Imagem do Docker | 🟡 `Dockerfile` escrito, não construído neste ambiente |
@@ -219,16 +224,19 @@ Legenda: ✅ implementado e testado automaticamente · 🟡 implementado, teste 
 ## 6. Testes
 
 ```bash
-npm test            # 63 testes: interpretador, API completa, push real, IA (simulada)
+npm test            # 89 testes: interpretador, API completa, push real, IA (simulada), junção de dados
 ```
 ```bash
 npm run build
 ```
 ```bash
-npm run e2e         # 18 etapas no navegador emulando um iPhone; gera docs/screenshots/
+npm run e2e         # 19 etapas no navegador emulando um iPhone; gera docs/screenshots/
 ```
 ```bash
 npm run build:local && npm run e2e:local   # versão local servida como no GitHub Pages (11 etapas)
+```
+```bash
+npm run build:claude && npm run e2e:claude   # versão dentro do Claude, com IA, voz e armazenamento simulados e dois aparelhos (18 etapas)
 ```
 
 ## 7. Estrutura
@@ -247,9 +255,12 @@ server/
   exporters.js        CSV, Excel, .ics, backup/restauração
   transcribe.js       transcrição de áudio (opcional)
   nlp/parse-local.js  interpretador em português (sem IA)
-  nlp/llm.js          interpretador com Claude (saída estruturada)
+  nlp/brain.js        instruções da IA e leitura da resposta (iguais em todas as versões)
+  nlp/llm.js          conversa e interpretação com Claude no servidor
   nlp/schema.js       esquema das ações
   nlp/execute.js      execução validada das ações
 web/                  PWA (React + Vite), service worker em web/public/sw.js
+  src/local/          servidor rodando dentro do navegador (versões local e Claude)
+  src/claude/         IA, voz e sincronização pela conta Claude
 test/, test-e2e/      testes
 ```

@@ -29,6 +29,17 @@ export const jarvisStore = {
     emit();
     return state.current.id;
   },
+  /** Texto que está chegando da IA (mostrado ao vivo). */
+  partial(text) {
+    if (!state.current?.loading) return;
+    state = { ...state, current: { ...state.current, partial: text } };
+    emit();
+  },
+  status(text) {
+    if (!state.current?.loading) return;
+    state = { ...state, current: { ...state.current, status: text, partial: '' } };
+    emit();
+  },
   update(id, patch) {
     if (!state.current || state.current.id !== id) return;
     state = { ...state, current: { ...state.current, ...patch } };
@@ -49,8 +60,13 @@ export const jarvisStore = {
 };
 
 function summarize(ex) {
-  const msg = (ex.response?.results || []).map((r) => r.message).filter(Boolean).join(' ').split('\n')[0];
+  const msg = (ex.response?.results || []).map((r) => r.message).filter(Boolean).join(' ').slice(0, 600);
   return { id: ex.id, transcript: ex.transcript, reply: msg || '', at: Date.now() };
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('jarvis:partial', (e) => jarvisStore.partial(e.detail));
+  window.addEventListener('jarvis:status', (e) => jarvisStore.status(e.detail));
 }
 
 export function useJarvis() {

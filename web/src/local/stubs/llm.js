@@ -1,5 +1,6 @@
-// Na versão local não há IA externa: o interpretador local em português é usado sempre.
+// No site gratuito não há IA conectada (uma chave ali ficaria exposta): o interpretador em português cuida dos comandos.
 export const claudeAvailable = () => false;
-export async function parseWithClaude() { throw new Error('IA indisponível na versão local'); }
-export function buildContext() { return ''; }
-export async function chatWithClaude() { throw new Error('IA indisponível na versão local'); }
+export const canSearch = () => false;
+export const AI_OFF_MESSAGE = 'Isso eu só consigo conversar na versão que abre dentro do Claude. Aqui no site eu registro gastos, marco compromissos e consulto suas finanças e sua agenda.';
+export async function thinkWithClaude() { throw new Error(AI_OFF_MESSAGE); }
+export async function searchWithClaude() { throw new Error(AI_OFF_MESSAGE); }

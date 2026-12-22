@@ -8,6 +8,8 @@ import { BarChart, Donut, Progress } from '../charts.jsx';
 import { ExpenseSheet, IncomeSheet, BalanceSheet } from '../forms.jsx';
 import { Landmark } from 'lucide-react';
 
+const monthName = (tz) => new Intl.DateTimeFormat('pt-BR', { month: 'long', timeZone: tz }).format(new Date());
+
 function rangeFor(period, tz, custom) {
   const t = todayISO(tz);
   const d = new Date(`${t}T12:00:00Z`);
@@ -22,12 +24,12 @@ function rangeFor(period, tz, custom) {
 }
 
 export default function Finance() {
-  const { version, tz, categories } = useApp();
+  const { version, tz, categories, intent } = useApp();
   const [period, setPeriod] = useState('mes');
   const [custom, setCustom] = useState({ start: addDaysISO(todayISO(tz), -30), end: todayISO(tz) });
   const [filters, setFilters] = useState({ q: '', category_id: '', min: '', max: '' });
   const [showFilters, setShowFilters] = useState(false);
-  const [edit, setEdit] = useState(() => (new URLSearchParams(location.search).get('new') ? {} : null));
+  const [edit, setEdit] = useState(intent?.new ? {} : null);
   const [trash, setTrash] = useState(false);
   const range = rangeFor(period, tz, custom);
   const qs = new URLSearchParams(Object.entries({ ...range, ...filters, min: filters.min ? String(toCents(filters.min) / 100) : '', max: filters.max ? String(toCents(filters.max) / 100) : '' }).filter(([, v]) => v !== '' && v != null)).toString();
@@ -68,9 +70,9 @@ export default function Finance() {
 
       {s && (
         <div className="stat-grid">
+          <div className="stat hero" data-k="month"><span>Gastos em {monthName(tz)}</span><strong>{brl(s.totals.month_cents)}</strong><small>Previsão de fechar em {brl(s.forecast.month_close_cents)}</small></div>
           <div className="stat"><span>Hoje</span><strong>{brl(s.totals.today_cents)}</strong></div>
           <div className="stat"><span>Semana</span><strong>{brl(s.totals.week_cents)}</strong></div>
-          <div className="stat" data-k="month"><span>Mês</span><strong>{brl(s.totals.month_cents)}</strong></div>
           <div className="stat"><span>Ano</span><strong>{brl(s.totals.year_cents)}</strong></div>
         </div>
       )}
@@ -78,11 +80,9 @@ export default function Finance() {
       {s?.cashflow && <CashflowGroup cf={s.cashflow} />}
 
       {s && (
-        <Group title="Previsão do mês">
-          <Row title="Gasto até agora" value={brl(s.totals.month_cents)} />
-          <Row title="Assinaturas e fixos a vencer" subtitle={`${s.forecast.items.filter((i) => i.status !== 'paid').length} cobrança(s)`} value={brl(s.forecast.recurring_pending_cents)} />
+        <Group title="Ainda vai sair neste mês">
+          <Row title="Assinaturas e fixos a vencer" subtitle={((n) => (n === 1 ? '1 cobrança' : `${n} cobranças`))(s.forecast.items.filter((i) => i.status !== 'paid').length)} value={brl(s.forecast.recurring_pending_cents)} />
           {s.forecast.logged_future_cents > 0 && <Row title="Parcelas e lançamentos futuros" value={brl(s.forecast.logged_future_cents)} />}
-          <Row title={<strong>Total previsto no fechamento</strong>} value={<strong>{brl(s.forecast.month_close_cents)}</strong>} />
         </Group>
       )}
 
@@ -124,7 +124,7 @@ export default function Finance() {
         </Group>
       )}
 
-      <Group title={`Histórico${list.data ? ` · ${brl(list.data.total_cents)}` : ''}`} action={
+      <Group title="Histórico" action={
         <div className="group-actions">
           {!IS_LOCAL && <a className="link-btn" href={`/api/export/expenses.xlsx?${qs}`}><Download size={14} /> Excel</a>}
           <button className="link-btn" onClick={() => api.download(`/api/export/expenses.csv?${qs}`)}>{IS_LOCAL && <Download size={14} />} CSV</button>
@@ -138,7 +138,7 @@ export default function Finance() {
             <div className="day-header"><span>{relDay(g.date, tz)}</span><span>{brl(g.total)}</span></div>
             {g.items.map((e) => (
               <Row key={e.id} icon={<IconBadge name={e.category_icon} color={e.category_color} size={34} />} title={e.description}
-                subtitle={`${e.category_name || 'Sem categoria'}${e.installment_total ? ` · parcela ${e.installment_no}/${e.installment_total}` : ''}${e.source === 'voice' ? ' · 🎙️' : e.source === 'recurring' ? ' · recorrente' : ''}${e.date > todayISO(tz) ? ' · futura' : ''}`}
+                subtitle={`${e.category_name || 'Sem categoria'}${e.installment_total ? ` · parcela ${e.installment_no}/${e.installment_total}` : ''}${e.source === 'voice' ? ' · por voz' : e.source === 'recurring' ? ' · recorrente' : ''}${e.date > todayISO(tz) ? ' · futura' : ''}`}
                 value={brl(e.amount_cents)} onClick={() => setEdit(e)} chevron={false} />
             ))}
           </div>
@@ -201,7 +201,7 @@ function CashflowGroup({ cf }) {
     <Group title="Saldo e rendimento">
       <div className="mini-stats">
         <div><span>Saldo estimado</span><strong>{cf.balance.estimated_cents === null ? '—' : brl(cf.balance.estimated_cents)}</strong></div>
-        <div><span>Entradas no mês</span><strong className="pos">{brl(cf.month.income_cents)}</strong></div>
+        <div><span>Entrou no mês</span><strong className="pos">{brl(cf.month.income_cents)}</strong></div>
         <div><span>Sobra no mês</span><strong className={cf.month.net_cents < 0 ? 'neg' : ''}>{brl(cf.month.net_cents)}</strong></div>
       </div>
       <div className="row-actions pad-row">

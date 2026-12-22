@@ -1,15 +1,18 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { House, Wallet, CalendarDays, Repeat, Settings, Search, WifiOff, CloudUpload } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { House, Wallet, CalendarDays, Repeat, Settings, Search, WifiOff, CloudUpload, CloudOff, Cloud, RefreshCw } from 'lucide-react';
 import { api, onApiEvent, flushQueue, getQueue, brl, relDay } from './api.js';
 import { AppCtx } from './context.js';
 import { ToastProvider, ConfirmProvider, Sheet, Spinner, useToast } from './ui.jsx';
 import VoiceDock from './VoiceDock.jsx';
+import Orb from './Orb.jsx';
 import Home from './pages/Home.jsx';
 import Finance from './pages/Finance.jsx';
 import Agenda from './pages/Agenda.jsx';
 import Subscriptions from './pages/Subscriptions.jsx';
 import SettingsPage from './pages/Settings.jsx';
 import { IconBadge } from './icons.jsx';
+import { IN_CLAUDE, kept, sync } from './claude/bridge.js';
+import { attachSoundButton } from './speech.js';
 
 const TABS = [
   { id: 'inicio', label: 'Início', icon: House, C: Home },
@@ -19,11 +22,26 @@ const TABS = [
   { id: 'config', label: 'Ajustes', icon: Settings, C: SettingsPage },
 ];
 
-function applyTheme(theme) {
-  const t = theme === 'system' ? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark') : theme || 'dark';
-  document.documentElement.dataset.theme = t;
-  document.querySelector('meta[name=theme-color]')?.setAttribute('content', t === 'light' ? '#F2F2F7' : '#000000');
+let themeWanted = 'dark';
+const systemLight = matchMedia('(prefers-color-scheme: light)');
+/** Dentro do Claude, "Automático" segue o tema de quem está vendo a página. */
+let hostTheme = IN_CLAUDE ? document.documentElement.dataset.theme : null;
+function applyTheme(theme = themeWanted) {
+  themeWanted = theme || 'dark';
+  const t = themeWanted === 'system' ? (hostTheme || (systemLight.matches ? 'light' : 'dark')) : themeWanted;
+  if (document.documentElement.dataset.theme !== t) document.documentElement.dataset.theme = t;
+  document.querySelector('meta[name=theme-color]')?.setAttribute('content', t === 'light' ? '#EDF2F6' : '#060A11');
 }
+systemLight.addEventListener?.('change', () => applyTheme());
+if (IN_CLAUDE) {
+  // A plataforma troca o data-theme quando a pessoa muda o tema do Claude: guarda o valor e mantém a escolha feita em Ajustes.
+  new MutationObserver(() => {
+    const now = document.documentElement.dataset.theme;
+    if (now !== expected()) { hostTheme = now; applyTheme(); }
+  }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+}
+const expected = () => (themeWanted === 'system' ? hostTheme : themeWanted);
+const savedTheme = () => { try { return localStorage.getItem('assist.theme') || 'dark'; } catch { return 'dark'; } };
 
 export default function App() {
   return (
@@ -36,26 +54,18 @@ export default function App() {
   );
 }
 
-/** Animação de inicialização (uma vez por sessão; não bloqueia toques). */
+/** Abertura (uma vez por sessão; não bloqueia toques). */
 function Boot() {
   const [show, setShow] = useState(() => {
     try { if (sessionStorage.getItem('assist.booted')) return false; sessionStorage.setItem('assist.booted', '1'); } catch { /* ignore */ }
     return true;
   });
-  useEffect(() => { if (show) { const t = setTimeout(() => setShow(false), 2600); return () => clearTimeout(t); } }, [show]);
+  useEffect(() => { if (show) { const t = setTimeout(() => setShow(false), 850); return () => clearTimeout(t); } }, [show]);
   if (!show) return null;
   return (
     <div className="boot" aria-hidden="true">
-      <div className="boot-inner">
-        <div className="boot-rings"><span /><span /><span /></div>
-        <div className="boot-title">J.A.R.V.I.S</div>
-        <div className="boot-bar"><i /></div>
-        <div className="boot-lines">
-          <div>Inicializando sistemas</div>
-          <div>Módulos: finanças · agenda · voz</div>
-          <div>Online</div>
-        </div>
-      </div>
+      <div className="boot-ring" />
+      <div className="boot-title">Jarvis</div>
     </div>
   );
 }
@@ -72,9 +82,9 @@ function Root() {
   }, []);
   useEffect(() => { load(); }, [load]);
   useEffect(() => onApiEvent((e) => e.type === 'unauthenticated' && load()), [load]);
-  useEffect(() => { applyTheme(localStorage.getItem('assist.theme') || 'dark'); }, []);
+  useEffect(() => { applyTheme(savedTheme()); }, []);
 
-  if (!status) return <div className="splash"><Spinner size={32} /></div>;
+  if (!status) return <div className="splash"><Spinner size={32} />{IN_CLAUDE && <p className="muted">Abrindo seus dados…</p>}</div>;
   if (status.error && !status.offline) return <div className="splash"><p>{status.error}</p><button className="btn primary" onClick={load}>Tentar novamente</button></div>;
   if (status.user || status.offline) return <Main onLogout={load} offlineBoot={status.offline} />;
   return <Auth setup={status.needsSetup} allowSignup={status.allowSignup} local={status.local} onDone={load} />;
@@ -96,9 +106,11 @@ function Auth({ setup, allowSignup, local, onDone }) {
   }
   return (
     <div className="auth">
-      <div className="auth-logo"><IconBadge name="sparkles" color="linear-gradient(135deg,#5E5CE6,#BF5AF2)" size={72} /></div>
-      <h1>Meu Assistente</h1>
-      <p className="muted">{local ? 'Suas finanças e sua agenda, por voz. Tudo fica guardado só neste aparelho.' : mode === 'register' ? 'Crie sua conta para começar. Seus dados ficam protegidos por senha.' : 'Entre para acessar suas finanças e sua agenda.'}</p>
+      <Orb size={210} />
+      <h1>Olá, eu sou o Jarvis</h1>
+      <p className="muted">{IN_CLAUDE ? 'Converso sobre qualquer assunto e cuido das suas finanças e da sua agenda. Seus dados são só seus e acompanham você no celular e no computador.'
+        : local ? 'Cuido das suas finanças e da sua agenda, por voz ou texto. Tudo fica guardado só neste aparelho.'
+          : mode === 'register' ? 'Crie sua conta para começar. Seus dados ficam protegidos por senha.' : 'Entre para continuar.'}</p>
       <form onSubmit={submit} className="auth-form">
         {mode === 'register' && <input placeholder={local ? 'Como você quer ser chamado?' : 'Seu nome'} required={local} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} autoComplete="given-name" />}
         {!local && <input type="email" placeholder="E-mail" required value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} autoComplete="username" />}
@@ -113,8 +125,10 @@ function Auth({ setup, allowSignup, local, onDone }) {
 
 function Main({ onLogout, offlineBoot }) {
   const toast = useToast();
-  const params = new URLSearchParams(location.search);
-  const [tab, setTabState] = useState(TABS.some((t) => t.id === params.get('tab')) ? params.get('tab') : 'inicio');
+  const params = useMemo(() => new URLSearchParams(IN_CLAUDE ? '' : location.search), []);
+  const [tab, setTabState] = useState(() => [params.get('tab'), kept.tab].find((id) => TABS.some((t) => t.id === id)) || 'inicio');
+  // O que abrir ao trocar de aba: { event: id } ou { new: true }
+  const [intent, setIntent] = useState(() => ({ event: Number(params.get('event')) || null, new: !!params.get('new') }));
   const [me, setMe] = useState(null);
   const [categories, setCategories] = useState({ expense: [], event: [] });
   const [version, setVersion] = useState(0);
@@ -122,12 +136,16 @@ function Main({ onLogout, offlineBoot }) {
   const [queue, setQueue] = useState(getQueue().length);
   const [search, setSearch] = useState(false);
 
-  const setTab = (t) => {
+  const setTab = (t, open = {}) => {
+    setIntent(open);
     setTabState(t);
-    const u = new URL(location.href);
-    u.searchParams.set('tab', t);
-    for (const k of ['event', 'new']) u.searchParams.delete(k);
-    history.replaceState(null, '', u);
+    kept.tab = t;
+    if (!IN_CLAUDE) {
+      const u = new URL(location.href);
+      u.searchParams.set('tab', t);
+      for (const k of ['event', 'new']) u.searchParams.delete(k);
+      history.replaceState(null, '', u);
+    }
     window.scrollTo({ top: 0 });
   };
 
@@ -137,7 +155,7 @@ function Main({ onLogout, offlineBoot }) {
       setMe(m);
       setCategories(c);
       const theme = m.user.settings.theme || 'dark';
-      localStorage.setItem('assist.theme', theme);
+      try { localStorage.setItem('assist.theme', theme); } catch { /* sem armazenamento */ }
       applyTheme(theme);
     } catch (err) {
       if (err.status !== 401) toast(err.message, { tone: 'error' });
@@ -146,6 +164,14 @@ function Main({ onLogout, offlineBoot }) {
   useEffect(() => { loadMe(); }, [loadMe]);
 
   const refresh = useCallback(() => setVersion((v) => v + 1), []);
+
+  // Outro aparelho mudou os dados, ou um recurso do Claude ficou disponível: atualiza a tela.
+  useEffect(() => {
+    const remote = () => { loadMe(); refresh(); };
+    window.addEventListener('assist:remote', remote);
+    window.addEventListener('claude:caps', loadMe);
+    return () => { window.removeEventListener('assist:remote', remote); window.removeEventListener('claude:caps', loadMe); };
+  }, [loadMe, refresh]);
 
   // Sincronização da fila offline
   useEffect(() => {
@@ -165,20 +191,23 @@ function Main({ onLogout, offlineBoot }) {
   }, [refresh, toast]);
 
   const ctx = useMemo(() => ({
-    user: me?.user, caps: me?.capabilities, categories, version, refresh, reloadMe: loadMe, setTab, tab,
+    user: me?.user, caps: me?.capabilities, categories, version, refresh, reloadMe: loadMe, setTab, tab, intent,
     tz: me?.user?.timezone || 'America/Sao_Paulo', onLogout,
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }), [me, categories, version, refresh, loadMe, onLogout, tab]);
+  }), [me, categories, version, refresh, loadMe, onLogout, tab, intent]);
 
   const Current = TABS.find((t) => t.id === tab).C;
   return (
     <AppCtx.Provider value={ctx}>
       <div className="app">
         <header className="topbar">
+          <div className="brand"><span className="brand-dot" />Jarvis</div>
           <div className="topbar-status">
-            {!online && <span className="pill warn"><WifiOff size={13} /> Offline</span>}
-            {queue > 0 && <span className="pill"><CloudUpload size={13} /> {queue} na fila</span>}
+            {!online && <span className="pill warn"><WifiOff size={14} /> Offline</span>}
+            {queue > 0 && <span className="pill"><CloudUpload size={14} /> {queue} na fila</span>}
+            {IN_CLAUDE && <SyncPill />}
           </div>
+          {IN_CLAUDE && <SoundSlot />}
           <button className="icon-btn" aria-label="Pesquisar" onClick={() => setSearch(true)}><Search size={22} /></button>
         </header>
         <main className="content" key={tab} data-tab={tab}>
@@ -188,7 +217,7 @@ function Main({ onLogout, offlineBoot }) {
         <nav className="tabbar" data-tab={tab}>
           {TABS.map((t) => (
             <button key={t.id} className={tab === t.id ? 'active' : ''} onClick={() => setTab(t.id)} aria-current={tab === t.id ? 'page' : undefined}>
-              <t.icon size={24} strokeWidth={tab === t.id ? 2.4 : 1.9} />
+              <t.icon size={23} strokeWidth={tab === t.id ? 2.2 : 1.8} />
               <span>{t.label}</span>
             </button>
           ))}
@@ -199,11 +228,37 @@ function Main({ onLogout, offlineBoot }) {
   );
 }
 
+/** Situação da sincronização: só aparece quando há algo a dizer. */
+function SyncPill() {
+  const [st, setSt] = useState(sync.state === 'saved' ? null : sync.state);
+  useEffect(() => {
+    let t = 0;
+    const on = (e) => {
+      clearTimeout(t);
+      setSt(e.detail.state);
+      if (e.detail.state === 'saved') t = setTimeout(() => setSt(null), 1600);
+    };
+    window.addEventListener('assist:sync', on);
+    return () => { clearTimeout(t); window.removeEventListener('assist:sync', on); };
+  }, []);
+  if (st === 'saving') return <span className="pill"><RefreshCw size={14} /> Salvando</span>;
+  if (st === 'saved') return <span className="pill ok"><Cloud size={14} /> Salvo</span>;
+  if (st === 'error') return <span className="pill warn"><CloudOff size={14} /> Tentando salvar</span>;
+  if (st === 'local' || st === 'off') return <span className="pill warn"><CloudOff size={14} /> Só neste aparelho</span>;
+  return null;
+}
+
+/** Lugar reservado para o botão de som que a plataforma desenha no iPhone, no Safari e no Firefox. */
+function SoundSlot() {
+  const ref = useRef(null);
+  const [mine, setMine] = useState(true);
+  useEffect(() => { attachSoundButton(ref.current, document.documentElement.dataset.theme === 'light' ? 'light' : 'dark').then(setMine); }, []);
+  return <span ref={ref} className="sound-slot" hidden={!mine} />;
+}
+
 function SearchSheet({ open, onClose }) {
   const [q, setQ] = useState('');
   const [res, setRes] = useState(null);
-  const ctx = useMemo(() => ({}), []);
-  void ctx;
   useEffect(() => {
     if (q.trim().length < 2) { setRes(null); return; }
     const t = setTimeout(async () => {

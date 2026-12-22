@@ -1,6 +1,8 @@
 // Camada de acesso à API com: cookies de sessão, proteção CSRF, cache para leitura offline
 // e fila de lançamentos offline (reenviados ao reconectar, sem duplicar graças ao client_id).
 
+import { IN_CLAUDE, use } from './claude/bridge.js';
+
 const QUEUE_KEY = 'assist.queue.v1';
 const CACHE_PREFIX = 'assist.cache.v1:';
 
@@ -54,6 +56,17 @@ function cacheGet(url) {
   try { return JSON.parse(localStorage.getItem(CACHE_PREFIX + url) || 'null'); } catch { return null; }
 }
 
+/** Dentro do Claude, quem salva o arquivo é a plataforma (com a confirmação do usuário). */
+async function saveInClaude(filename, data) {
+  const d = await use('downloads');
+  if (!d) throw new ApiError('Não dá para salvar arquivos nesta tela. Abra o Jarvis pelo claude.ai no navegador.', 400);
+  try { await d.save({ filename, data }); } catch (err) {
+    if (err?.code === 'declined') return;
+    if (err?.code === 'rate_limited') throw new ApiError('Já há um arquivo esperando sua confirmação.', 400);
+    throw new ApiError(err?.code === 'host_unavailable' ? 'Este app não consegue salvar arquivos. Abra o Jarvis no navegador ou no computador.' : 'Não consegui salvar o arquivo.', 400);
+  }
+}
+
 export const api = {
   /** GET com cache: sem internet, devolve a última cópia salva (marcada com _offline). */
   async get(url, { cache = true } = {}) {
@@ -90,6 +103,7 @@ export const api = {
       filename = /filename="([^"]+)"/.exec(res.headers.get('content-disposition') || '')?.[1] || 'arquivo';
       content = await res.blob();
     }
+    if (IN_CLAUDE) return saveInClaude(filename, content);
     const blob = content instanceof Blob ? content : new Blob([content], { type: mime });
     const file = new File([blob], filename, { type: mime });
     const isCalendar = /calendar/.test(mime);
@@ -127,7 +141,7 @@ export function getQueue() {
   try { return JSON.parse(localStorage.getItem(QUEUE_KEY) || '[]'); } catch { return []; }
 }
 function setQueue(q) {
-  localStorage.setItem(QUEUE_KEY, JSON.stringify(q));
+  try { localStorage.setItem(QUEUE_KEY, JSON.stringify(q)); } catch { /* sem armazenamento */ }
   emit({ type: 'queue', size: q.length });
 }
 function enqueue(item) {

@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
+import { day, month, said, shown } from './when.mjs';
 
 const require = createRequire(import.meta.url);
 const { chromium, devices } = require('playwright');
@@ -137,8 +138,8 @@ await step('Jarvis responde em voz alta (horas, conta, cumprimento)', async () =
 });
 
 await step('Compromisso por VOZ com 4 lembretes', async () => {
-  const t = await holdMic('Dia 25 de dezembro me lembre que tenho que passar no mercado às 4 da tarde');
-  assert.match(t, /Agendado: Passar no mercado — .*25 de dez.* às 16:00\. 4 lembretes programados/);
+  const t = await holdMic(said + ' me lembre que tenho que passar no mercado às 4 da tarde');
+  assert.match(t, new RegExp(`Agendado: Passar no mercado — .*${shown}.* às 16:00\\. 4 lembretes programados`));
   assert.equal(await page.locator('.reminder-list li').count(), 4);
   await page.screenshot({ path: path.join(SHOTS, '03-compromisso-voz.png') });
   await closeSheet();
@@ -204,8 +205,8 @@ await step('Tela Finanças (gráficos e histórico)', async () => {
 await step('Tela Agenda (calendário com ícones) e detalhes do compromisso', async () => {
   await page.click('.tabbar button:has-text("Agenda")');
   await page.waitForSelector('.month-grid');
-  for (let i = 0; i < 12 && !/dezembro/i.test(await page.locator('.cal-title').innerText()); i++) await page.click('button[aria-label="Próximo"]');
-  await page.click('.day:not(.out) >> text="25"');
+  for (let i = 0; i < 12 && !(await page.locator('.cal-title').innerText()).toLowerCase().includes(month); i++) await page.click('button[aria-label="Próximo"]');
+  await page.click(`.day:not(.out) >> text="${day}"`);
   await page.waitForSelector('text=Passar no mercado');
   await page.screenshot({ path: path.join(SHOTS, '05-agenda.png') });
   await page.click('.row:has-text("Passar no mercado")');

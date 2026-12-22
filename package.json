@@ -10,7 +10,9 @@
     "test": "node --test test/*.test.js",
     "e2e": "node test-e2e/run.mjs",
     "build:local": "VITE_LOCAL=1 vite build web",
-    "e2e:local": "node test-e2e/local.mjs"
+    "e2e:local": "node test-e2e/local.mjs",
+    "build:claude": "VITE_ARTIFACT=1 vite build web",
+    "e2e:claude": "node test-e2e/claude.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.13.0",
@@ -28,8 +30,6 @@
   "devDependencies": {
     "@fontsource-variable/geist": "^5.3.1",
     "@fontsource-variable/sora": "^5.3.1",
-    "@fontsource/orbitron": "^5.3.0",
-    "@fontsource/rajdhani": "^5.3.0",
     "@vitejs/plugin-react": "^6.3.0",
     "lucide-react": "^1.78.0",
     "react": "^19.3.1",

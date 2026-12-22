@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
+import { said, utc } from './when.mjs';
 
 const require = createRequire(import.meta.url);
 const { chromium, devices } = require('playwright');
@@ -118,7 +119,7 @@ await step('Despesas por voz (duas numa frase)', async () => {
 });
 
 await step('Compromisso por voz + botão "Adicionar ao Calendário"', async () => {
-  const t = await holdMic('Dia 25 de dezembro me lembre que tenho que passar no mercado às 4 da tarde');
+  const t = await holdMic(said + ' me lembre que tenho que passar no mercado às 4 da tarde');
   assert.match(t, /Agendado: Passar no mercado/);
   assert.equal(await page.locator('button:has-text("Adicionar ao Calendário")').count(), 1);
   await page.screenshot({ path: path.join(SHOTS, 'local-01-compromisso.png') });
@@ -186,16 +187,16 @@ await step('.ics do compromisso tem os 4 alarmes', async () => {
   await p.fill('input[placeholder="Como você quer ser chamado?"]', 'Teste');
   await p.click('button:has-text("Começar")');
   await p.waitForSelector('.reactor-wrap');
-  await p.fill('.dock-input input', 'Dia 25 de dezembro me lembre que tenho que passar no mercado às 4 da tarde');
+  await p.fill('.dock-input input', said + ' me lembre que tenho que passar no mercado às 4 da tarde');
   await p.press('.dock-input input', 'Enter');
   await p.waitForSelector('button:has-text("Adicionar ao Calendário")');
   const [dl] = await Promise.all([p.waitForEvent('download'), p.click('button:has-text("Adicionar ao Calendário")')]);
   const ics = fs.readFileSync(await dl.path(), 'utf8');
   assert.match(ics, /SUMMARY:Passar no mercado/);
-  assert.match(ics, /DTSTART:20261225T190000Z/);
+  assert.ok(ics.includes(`DTSTART:${utc(16)}`), ics);
   assert.equal((ics.match(/BEGIN:VALARM/g) || []).length, 4, ics);
-  assert.match(ics, /TRIGGER;VALUE=DATE-TIME:20261220T130000Z/);
-  assert.match(ics, /TRIGGER;VALUE=DATE-TIME:20261225T185000Z/);
+  assert.ok(ics.includes(`TRIGGER;VALUE=DATE-TIME:${utc(10, 0, -5)}`), ics);
+  assert.ok(ics.includes(`TRIGGER;VALUE=DATE-TIME:${utc(15, 50)}`), ics);
 });
 
 await browser.close();

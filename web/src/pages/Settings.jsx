@@ -4,7 +4,8 @@ import { api, urlB64ToUint8Array, brl, centsToInput, relDay, IS_LOCAL } from '..
 import { useApp } from '../context.js';
 import { Group, Row, Toggle, Segmented, Sheet, Field, Spinner, Empty, ColorPicker, useAsync, useToast, useConfirm } from '../ui.jsx';
 import { IconBadge, Icon, ICON_KEYS } from '../icons.jsx';
-import { voiceSettings, saveVoiceSettings, portugueseVoices, onVoicesReady, speak, ttsSupported } from '../speech.js';
+import { voiceSettings, saveVoiceSettings, portugueseVoices, onVoicesReady, speak, ttsSupported, claudeVoiceOn, CLAUDE_VOICES } from '../speech.js';
+import { IN_CLAUDE } from '../claude/bridge.js';
 
 const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const isStandalone = window.matchMedia?.('(display-mode: standalone)').matches || navigator.standalone === true;
@@ -21,15 +22,15 @@ export default function SettingsPage() {
   }
 
   return (
-    <div className="page">
+    <div className="page settings">
       <h1 className="large-title">Ajustes</h1>
 
-      {IS_LOCAL ? <LocalRemindersGroup /> : <NotificationsGroup />}
+      {IN_CLAUDE ? <ClaudeGroup s={s} caps={caps} save={save} /> : IS_LOCAL ? <LocalRemindersGroup /> : <NotificationsGroup />}
 
       {!IS_LOCAL && <JarvisGroup />}
 
       <VoiceGroup />
-      <AudioDiagnostics />
+      <MemoriesGroup />
 
       <Group title="Aparência">
         <div className="card-pad">
@@ -37,7 +38,7 @@ export default function SettingsPage() {
         </div>
       </Group>
 
-      <Group title="Lembretes dos compromissos" footer={IS_LOCAL ? "Estes são os alarmes enviados ao Calendário do iPhone junto com cada compromisso." : "Cada compromisso recebe estes avisos. Alterações reprogramam os lembretes futuros."}>
+      <Group title="Lembretes dos compromissos" footer={IS_LOCAL ? 'Os alarmes vão junto quando você toca em Adicionar ao Calendário no compromisso.' : "Cada compromisso recebe estes avisos. Alterações reprogramam os lembretes futuros."}>
         <Row icon={<IconBadge name="bell" color="#FF9F0A" size={30} />} title="Configurar lembretes" subtitle={describeRules(s.reminders_effective)} onClick={() => setSheet('reminders')} />
         {!IS_LOCAL && <Row icon={<IconBadge name="money" color="#30D158" size={30} />} title="Avisar cobranças no dia do vencimento">
           <Toggle checked={s.charge_notifications !== false} onChange={(v) => save({ settings: { charge_notifications: v } })} />
@@ -45,8 +46,8 @@ export default function SettingsPage() {
       </Group>
 
       {IS_LOCAL ? (
-        <Group title="Voz" footer="Os comandos são entendidos aqui mesmo no iPhone, sem internet e sem custo. A voz usa o reconhecimento do próprio iPhone — o ditado do teclado também funciona no campo de texto.">
-          <Row icon={<span className="icon-badge" style={{ background: '#0A84FF', width: 30, height: 30 }}><Mic size={16} color="#fff" /></span>} title="Executar comando de voz direto" subtitle="Desligado: mostra a transcrição para revisar antes">
+        <Group title="Comandos por voz" footer={IN_CLAUDE ? 'No iPhone, toque no campo de texto e use o microfone do teclado para ditar.' : 'O ditado do teclado também funciona no campo de texto.'}>
+          <Row icon={<span className="icon-badge" style={{ background: '#0A84FF', width: 30, height: 30 }}><Mic size={16} color="#fff" /></span>} title="Enviar assim que eu terminar de falar" subtitle="Desligado: mostra o texto para revisar antes">
             <Toggle checked={s.voice_auto_send !== false} onChange={(v) => save({ settings: { voice_auto_send: v } })} />
           </Row>
         </Group>
@@ -71,22 +72,22 @@ export default function SettingsPage() {
       {!IS_LOCAL && <Group title="Calendário do iPhone" footer="Assine este endereço no app Calendário (Ajustes › Calendário › Contas › Adicionar conta › Outra › Calendário assinado) para ver seus compromissos lá também.">
         <Row icon={<span className="icon-badge" style={{ background: '#FF453A', width: 30, height: 30 }}><CalendarDays size={16} color="#fff" /></span>} title="Copiar link do calendário" onClick={async () => {
           const url = `webcal://${location.host}/api/feed/${user.feed_token}.ics`;
-          try { await navigator.clipboard.writeText(url); toast('Link copiado.', { tone: 'ok' }); } catch { prompt('Copie o link:', url); }
+          try { await navigator.clipboard.writeText(url); toast('Link copiado.', { tone: 'ok' }); } catch { toast(`Copie o link: ${url}`, { duration: 20000 }); }
         }} />
       </Group>}
 
-      <Group title="Dados e privacidade" footer={IS_LOCAL ? "Seus dados ficam guardados só neste iPhone, não vão para nenhum servidor. Faça um backup de vez em quando (ex.: uma vez por semana): se o app for apagado da Tela de Início, os dados vão junto." : undefined}>
+      <Group title="Dados e privacidade" footer={IN_CLAUDE ? 'Seus dados ficam guardados na sua conta do Claude, só você tem acesso, e aparecem em todos os seus aparelhos.' : IS_LOCAL ? 'Seus dados ficam guardados só neste aparelho. Baixe um backup de vez em quando: se o app for apagado da Tela de Início, os dados vão junto.' : undefined}>
         {!IS_LOCAL && <a className="row tappable" href="/api/export/expenses.xlsx"><div className="row-icon"><span className="icon-badge" style={{ background: '#30D158', width: 30, height: 30 }}><Download size={16} color="#fff" /></span></div><div className="row-main"><div className="row-title">Exportar despesas (Excel)</div></div></a>}
-        <Row icon={<span className="icon-badge" style={{ background: '#66D4CF', width: 30, height: 30 }}><Download size={16} color="#fff" /></span>} title={IS_LOCAL ? 'Exportar despesas (CSV — abre no Excel e no Numbers)' : 'Exportar despesas (CSV)'} onClick={() => api.download('/api/export/expenses.csv').catch((e) => toast(e.message, { tone: 'error' }))} />
-        <Row icon={<span className="icon-badge" style={{ background: '#0A84FF', width: 30, height: 30 }}><Shield size={16} color="#fff" /></span>} title="Baixar backup completo" subtitle={IS_LOCAL ? 'Guarde no iCloud Drive; serve também para levar os dados ao computador' : 'Despesas, assinaturas, agenda e categorias'} onClick={() => api.download('/api/backup').catch((e) => toast(e.message, { tone: 'error' }))} />
-        <Row icon={<span className="icon-badge" style={{ background: '#5E5CE6', width: 30, height: 30 }}><Upload size={16} color="#fff" /></span>} title="Restaurar backup" onClick={() => setSheet('restore')} />
+        <Row icon={<span className="icon-badge" style={{ background: '#66D4CF', width: 30, height: 30 }}><Download size={16} color="#fff" /></span>} title={'Exportar despesas (CSV)'} onClick={() => api.download('/api/export/expenses.csv').catch((e) => toast(e.message, { tone: 'error' }))} />
+        <Row icon={<span className="icon-badge" style={{ background: '#0A84FF', width: 30, height: 30 }}><Shield size={16} color="#fff" /></span>} title="Baixar backup completo" subtitle={IN_CLAUDE || !IS_LOCAL ? 'Despesas, assinaturas, agenda e categorias' : 'Serve também para levar seus dados à versão do Claude'} onClick={() => api.download('/api/backup').catch((e) => toast(e.message, { tone: 'error' }))} />
+        <Row icon={<span className="icon-badge" style={{ background: '#5E5CE6', width: 30, height: 30 }}><Upload size={16} color="#fff" /></span>} title="Restaurar backup" subtitle={IN_CLAUDE ? 'Traga os dados que você já tinha no app antigo' : undefined} onClick={() => setSheet('restore')} />
         <Row icon={<span className="icon-badge" style={{ background: '#8E8E93', width: 30, height: 30 }}><Trash2 size={16} color="#fff" /></span>} title="Compromissos excluídos" onClick={() => setSheet('evtrash')} />
         <Row icon={<span className="icon-badge" style={{ background: '#AC8E68', width: 30, height: 30 }}><History size={16} color="#fff" /></span>} title="Histórico de alterações" onClick={() => setSheet('audit')} />
       </Group>
 
       {IS_LOCAL ? (
         <Group title="Você">
-          <Row title="Seu nome" value={user.name} onClick={() => { const n = prompt('Como você quer ser chamado?', user.name || ''); if (n && n.trim()) save({ name: n.trim() }, 'Nome atualizado.'); }} />
+          <Row title="Seu nome" value={user.name} onClick={() => setSheet('name')} />
         </Group>
       ) : (
       <Group title="Conta" footer={user.email}>
@@ -94,7 +95,8 @@ export default function SettingsPage() {
         <Row title={<span className="neg"><LogOut size={15} /> Sair</span>} onClick={async () => { if (await confirm('Sair desta conta neste aparelho?', { confirmLabel: 'Sair' })) { await api.post('/api/auth/logout'); onLogout(); } }} />
       </Group>
       )}
-      <p className="muted small center">Meu Assistente · v1.0</p>
+      {!IN_CLAUDE && <AudioDiagnostics />}
+      <p className="muted small center">Jarvis 2.0</p>
 
       {sheet === 'reminders' && <RemindersSheet onClose={() => setSheet(null)} rules={s.reminders_effective} custom={!!s.reminders} onSave={(r) => save({ settings: { reminders: r } }, 'Lembretes atualizados e reprogramados.')} />}
       {sheet === 'categories' && <CategoriesSheet onClose={() => setSheet(null)} />}
@@ -103,12 +105,57 @@ export default function SettingsPage() {
       {sheet === 'evtrash' && <EventTrash onClose={() => setSheet(null)} />}
       {sheet === 'audit' && <AuditSheet onClose={() => setSheet(null)} />}
       {sheet === 'password' && <PasswordSheet onClose={() => setSheet(null)} />}
+      {sheet === 'name' && <NameSheet value={user.name} onClose={() => setSheet(null)} onSave={(name) => { save({ name }, 'Nome atualizado.'); setSheet(null); }} />}
     </div>
   );
 }
 
 function describeRules(rules = []) {
   return rules.filter((r) => r.enabled !== false).map((r) => (r.type === 'days' ? `${r.days}d antes às ${r.time}` : r.minutes >= 60 && r.minutes % 60 === 0 ? `${r.minutes / 60}h antes` : `${r.minutes} min antes`)).join(' · ') || 'Nenhum';
+}
+
+function NameSheet({ value, onSave, onClose }) {
+  const [n, setN] = useState(value || '');
+  return (
+    <Sheet open onClose={onClose} title="Seu nome">
+      <form className="form" onSubmit={(e) => { e.preventDefault(); if (n.trim()) onSave(n.trim()); }}>
+        <Field label="Como o Jarvis deve chamar você"><input value={n} onChange={(e) => setN(e.target.value)} maxLength={60} autoFocus required /></Field>
+        <button className="btn primary big">Salvar</button>
+      </form>
+    </Sheet>
+  );
+}
+
+// ---------------------------------------------------------------- Inteligência (dentro do Claude)
+function ClaudeGroup({ s, caps, save }) {
+  return (
+    <Group title="Inteligência" footer={caps?.claude ? 'A IA usa o seu plano do Claude, sem chave e sem custo extra. Comandos simples são resolvidos na hora, sem gastar do plano.' : 'A IA não está liberada nesta página. Recarregue e toque em Permitir quando o Claude perguntar. Enquanto isso, o modo básico registra gastos e compromissos.'}>
+      <Row icon={<IconBadge name="sparkles" color="#0097B8" size={30} />} title="Conversa com IA" value={!caps?.claude ? 'Indisponível' : s.ai_mode === 'local' ? 'Desligada' : 'Ligada'} />
+      <div className="card-pad">
+        <Segmented value={s.ai_mode || 'auto'} onChange={(v) => save({ settings: { ai_mode: v } })} options={[{ value: 'auto', label: 'Automática' }, { value: 'claude', label: 'Sempre IA' }, { value: 'local', label: 'Básico' }]} />
+      </div>
+    </Group>
+  );
+}
+
+// ---------------------------------------------------------------- O que o Jarvis sabe sobre você
+function MemoriesGroup() {
+  const { version, refresh } = useApp();
+  const toast = useToast();
+  const { data } = useAsync(() => api.get('/api/memories', { cache: false }), [version]);
+  const list = data?.memories || [];
+  async function remove(m) {
+    try { await api.del(`/api/memories/${m.id}`); toast('Esquecido.', { tone: 'ok' }); refresh(); } catch (err) { toast(err.message, { tone: 'error' }); }
+  }
+  return (
+    <Group title="O que o Jarvis lembra de você" footer='Para ensinar algo, diga "guarde que meu aniversário é 12 de maio".'>
+      {list.length ? list.map((m) => (
+        <Row key={m.id} title={<span className="wrap">{m.text}</span>}>
+          <button className="icon-btn" aria-label={`Esquecer: ${m.text}`} onClick={() => remove(m)}><Trash2 size={18} /></button>
+        </Row>
+      )) : <div className="empty-line">Nada guardado ainda.</div>}
+    </Group>
+  );
 }
 
 // ---------------------------------------------------------------- Diagnóstico de áudio
@@ -172,20 +219,27 @@ function VoiceGroup() {
   useEffect(() => onVoicesReady(() => setVoices(portugueseVoices())), []);
   const set = (patch) => { const nv = { ...v, ...patch }; setV(nv); saveVoiceSettings(nv); };
   if (!ttsSupported()) return null;
+  const claude = claudeVoiceOn();
   return (
-    <Group title="Voz do Jarvis" footer="As vozes vêm do seu aparelho. No iPhone, vozes mais naturais podem ser baixadas em Ajustes › Acessibilidade › Conteúdo Falado › Vozes › Português (Brasil).">
-      <Row icon={<IconBadge name="sparkles" color="#00B8D9" size={30} />} title="Falar as respostas">
+    <Group title="Voz do Jarvis" footer={claude ? undefined : 'No iPhone, dá para baixar vozes mais naturais em Ajustes › Acessibilidade › Conteúdo Falado › Vozes › Português (Brasil).'}>
+      <Row icon={<IconBadge name="sparkles" color="#0097B8" size={30} />} title="Responder em voz alta">
         <Toggle checked={v.enabled} onChange={(enabled) => set({ enabled })} />
       </Row>
       <div className="card-pad form">
         <Field label="Voz">
-          <select value={v.voiceURI} onChange={(e) => set({ voiceURI: e.target.value })}>
-            <option value="">Automática (masculina, se houver)</option>
-            {voices.map((x) => <option key={x.voiceURI} value={x.voiceURI}>{x.name} ({x.lang})</option>)}
-          </select>
+          {claude ? (
+            <select value={v.claudeVoice} onChange={(e) => set({ claudeVoice: e.target.value })}>
+              {CLAUDE_VOICES.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+            </select>
+          ) : (
+            <select value={v.voiceURI} onChange={(e) => set({ voiceURI: e.target.value })}>
+              <option value="">Automática (masculina, se houver)</option>
+              {voices.map((x) => <option key={x.voiceURI} value={x.voiceURI}>{x.name} ({x.lang})</option>)}
+            </select>
+          )}
         </Field>
-        <div className="grid2">
-          <Field label={`Tom: ${Number(v.pitch).toFixed(2)}`}><input type="range" min="0.5" max="1.3" step="0.05" value={v.pitch} onChange={(e) => set({ pitch: Number(e.target.value) })} /></Field>
+        <div className={claude ? '' : 'grid2'}>
+          {!claude && <Field label={`Tom: ${Number(v.pitch).toFixed(2)}`}><input type="range" min="0.5" max="1.3" step="0.05" value={v.pitch} onChange={(e) => set({ pitch: Number(e.target.value) })} /></Field>}
           <Field label={`Velocidade: ${Number(v.rate).toFixed(2)}`}><input type="range" min="0.7" max="1.4" step="0.05" value={v.rate} onChange={(e) => set({ rate: Number(e.target.value) })} /></Field>
         </div>
         <button className="btn ghost" onClick={() => speak('Às suas ordens. Todos os sistemas estão operando normalmente.', { force: true })}>Testar voz</button>
@@ -206,7 +260,7 @@ function JarvisGroup() {
     try { setToken((await api.post('/api/jarvis/token')).token); reload(); } catch (err) { toast(err.message, { tone: 'error' }); }
   }
   async function copy(text, label) {
-    try { await navigator.clipboard.writeText(text); toast(`${label} copiado.`, { tone: 'ok' }); } catch { prompt(`Copie ${label.toLowerCase()}:`, text); }
+    try { await navigator.clipboard.writeText(text); toast(`${label} copiado.`, { tone: 'ok' }); } catch { toast('Não consegui copiar. Toque e segure no texto para copiar.', { tone: 'warn', duration: 6000 }); }
   }
   return (
     <Group title="Jarvis — assistente pela Siri" footer='Diga "E aí Siri, Jarvis" e fale normalmente, sem abrir o app. Perguntas gerais são respondidas pela IA da Apple.'>
@@ -444,13 +498,13 @@ function EventTrash({ onClose }) {
   );
 }
 
-const ENTITY = { expense: 'Despesa', event: 'Compromisso', recurrence: 'Assinatura', charge: 'Cobrança', category: 'Categoria', user: 'Conta', backup: 'Backup' };
+const ENTITY = { expense: 'Despesa', event: 'Compromisso', recurrence: 'Assinatura', charge: 'Cobrança', category: 'Categoria', user: 'Conta', backup: 'Backup', memory: 'Memória', income: 'Entrada', account: 'Conta do banco' };
 const ACTION = { create: 'criado(a)', update: 'alterado(a)', delete: 'excluído(a)', restore: 'restaurado(a)', purge: 'apagado(a) definitivamente', cancel: 'cancelado(a)', pause: 'pausado(a)', resume: 'reativado(a)', reschedule: 'remarcado', complete: 'concluído', confirm: 'paga', skip: 'ignorada', register: 'criada', settings: 'ajustes alterados', password_change: 'senha alterada' };
 function AuditSheet({ onClose }) {
   const { data } = useAsync(() => api.get('/api/audit?limit=200', { cache: false }), []);
   const label = (e) => {
     const j = JSON.parse(e.after_json || e.before_json || '{}');
-    return j.description || j.title || j.name || '';
+    return j.description || j.title || j.name || j.text || '';
   };
   return (
     <Sheet open onClose={onClose} title="Histórico de alterações" tall>

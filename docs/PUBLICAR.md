@@ -10,7 +10,7 @@ Você não precisa instalar nada no computador. A publicação é feita automati
 1. No repositório do projeto: **Settings › Secrets and variables › Actions**.
 2. Aba **Secrets** › **New repository secret**:
    - Nome: `FLY_API_TOKEN` · Valor: o token copiado da Fly.io.
-   - (Opcional) `ANTHROPIC_API_KEY` para usar a IA Claude; `GROQ_API_KEY` para transcrição de voz no servidor.
+   - (Opcional) `ANTHROPIC_API_KEY` para o Jarvis conversar pela IA Claude (cobrada à parte pela Anthropic; o modelo padrão exige retenção de dados de 30 dias na conta da API); `GROQ_API_KEY` para transcrição de voz no servidor.
 3. Aba **Variables** › **New repository variable**:
    - Nome: `FLY_APP_NAME` · Valor: um nome único, só letras minúsculas, números e hífen (ex.: `assistente-eduardo-2026`).
 4. Aba **Actions** › **Publicar na Fly.io** › **Run workflow**.

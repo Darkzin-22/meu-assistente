@@ -5,3 +5,4 @@ data/
 *.db
 *.db-wal
 *.db-shm
+web/dist-claude/

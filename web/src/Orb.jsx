@@ -6,9 +6,9 @@ import { sampleLevel } from './audioLevel.js';
 
 // Cor da esfera = cor de destaque do sistema (variável --blue do tema).
 function themeColors() {
-  const hex = getComputedStyle(document.documentElement).getPropertyValue('--blue').trim() || '#00E5FF';
+  const hex = getComputedStyle(document.documentElement).getPropertyValue('--blue').trim() || '#2FDCFF';
   const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex);
-  const [r, g, b] = m ? [1, 2, 3].map((i) => parseInt(m[i], 16)) : [0, 229, 255];
+  const [r, g, b] = m ? [1, 2, 3].map((i) => parseInt(m[i], 16)) : [47, 220, 255];
   const mix = (c, w) => Math.round(c + (255 - c) * w);
   return { main: `${r}, ${g}, ${b}`, hot: `${mix(r, 0.7)}, ${mix(g, 0.7)}, ${mix(b, 0.7)}`, listen: `${mix(r, 0.35)}, ${mix(g, 0.35)}, ${mix(b, 0.35)}` };
 }
@@ -93,9 +93,9 @@ export default function Orb({ size = 300 }) {
       if (themeKey !== document.documentElement.dataset.theme) { themeKey = document.documentElement.dataset.theme; colors = themeColors(); }
       const W = canvas.width, H = canvas.height;
       const cx = W / 2, cy = H / 2;
-      const R = W * 0.27 * (1 + e * 0.1 + 0.015 * Math.sin(t * 1.3));
+      const R = W * 0.265 * (1 + e * 0.1 + 0.015 * Math.sin(t * 1.3));
       const F = 3.2; // perspectiva
-      // Cores: dourado; ao ouvir, puxa para âmbar-avermelhado
+      // Cor do sistema; ao ouvir, fica mais clara
       const gold = m === 'listening' ? colors.listen : colors.main;
       const hot = colors.hot;
 
@@ -195,25 +195,6 @@ export default function Orb({ size = 300 }) {
         ctx.beginPath();
         ctx.moveTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
         ctx.lineTo(cx + Math.cos(a) * r2, cy + Math.sin(a) * r2);
-        ctx.stroke();
-      }
-
-      // Rótulos de graus girando + colchetes de mira nos cantos
-      ctx.fillStyle = `rgba(${gold}, ${0.45 + e * 0.3})`;
-      ctx.font = `${Math.round(8.5 * dpr)}px Orbitron, system-ui, sans-serif`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      for (let i = 0; i < 4; i++) {
-        const a = i * (Math.PI / 2) - t * 0.05;
-        ctx.fillText(String(i * 90).padStart(3, '0'), cx + Math.cos(a) * R * 1.68, cy + Math.sin(a) * R * 1.68);
-      }
-      const bl = W * 0.07, pad = W * 0.02;
-      ctx.strokeStyle = `rgba(${gold}, ${0.5 + e * 0.4})`;
-      ctx.lineWidth = 1.5 * dpr;
-      for (const [sx, sy] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) {
-        const x0 = sx > 0 ? pad : W - pad, y0 = sy > 0 ? pad : H - pad;
-        ctx.beginPath();
-        ctx.moveTo(x0, y0 + sy * bl); ctx.lineTo(x0, y0); ctx.lineTo(x0 + sx * bl, y0);
         ctx.stroke();
       }
 

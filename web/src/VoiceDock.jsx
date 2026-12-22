@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { SendHorizontal, Check, TriangleAlert, Undo2, Pencil, Sparkles, CircleCheck, Info, CalendarPlus } from 'lucide-react';
+import { ArrowUp, Check, TriangleAlert, Undo2, Pencil, CircleCheck, CircleHelp, CalendarPlus, Volume2, Square, ExternalLink } from 'lucide-react';
 import { api, uid, brl, cap, IS_LOCAL } from './api.js';
 import { Sheet, Spinner, useToast } from './ui.jsx';
 import { useApp } from './context.js';
 import { jarvisStore, useJarvis } from './jarvisStore.js';
-import { speak, stopSpeaking, unlockSpeech, setRecordMode, setPlaybackMode } from './speech.js';
+import { speak, stopSpeaking, unlockSpeech, setRecordMode, setPlaybackMode, voiceSettings, ttsSupported } from './speech.js';
+import { IN_CLAUDE, known, giveUp, kept } from './claude/bridge.js';
 import { bumpLevel, startMeter, startOwnMicMeter, stopMeter, isAppleMobile } from './audioLevel.js';
 import { transcriptFromEvent } from './transcript.js';
 
@@ -26,10 +27,39 @@ function useVoice({ serverTranscription, onText, onError }) {
   const ref = useRef({});
 
   const useServer = serverTranscription && typeof MediaRecorder !== 'undefined' && navigator.mediaDevices?.getUserMedia;
-  const supported = Boolean(useServer || SR);
+  // Dentro do Claude: o ditado da plataforma (computador) vem antes do reconhecimento do navegador.
+  const [blocked, setBlocked] = useState(false);
+  const dictation = IN_CLAUDE ? known('dictation') : null;
+  const supported = Boolean(useServer || dictation || (SR && !blocked));
+
+  function startDictation() {
+    const r = (ref.current = { startedAt: Date.now(), dictation, text: '', holding: true });
+    setLive('');
+    const off = [
+      dictation.onPartial(({ text }) => { setLive(`${r.text}${text}`.trim()); if (text) bumpLevel(0.55 + Math.random() * 0.3); }),
+      dictation.onFinal(({ text }) => { r.text += text; setLive(r.text.trim()); }),
+      dictation.onState(({ state: st, reason }) => {
+        if (st === 'starting') setState('starting');
+        else if (st === 'listening') setState('recording');
+        else if (st === 'finishing') setState('transcribing');
+        else {
+          off.forEach((f) => f());
+          setState('idle');
+          const text = r.text.trim();
+          if (text) return onText(text);
+          if (reason === 'not_granted' || reason === 'unavailable') { giveUp('dictation'); return onError('O ditado está desligado para o Jarvis. Escreva a mensagem ou ligue o microfone nas permissões desta página.'); }
+          if (reason === 'rate_limited') return onError('O microfone está ocupado. Tente de novo em instantes.');
+          if (reason !== 'dismissed' && reason !== 'hidden') onError('Não consegui ouvir nada. Fale um pouco mais perto do microfone.');
+        }
+      }),
+    ];
+    // Precisa sair direto do toque, sem nenhuma espera antes.
+    dictation.start({ language: 'pt-BR' }).catch(() => {});
+  }
 
   async function start() {
     if (state !== 'idle') return;
+    if (dictation) return startDictation();
     const r = (ref.current = { startedAt: Date.now(), stopRequested: false, chunks: [], text: '', committed: '', holding: true, restarts: 0 });
     setLive('');
     setState('starting');
@@ -71,7 +101,7 @@ function useVoice({ serverTranscription, onText, onError }) {
         };
         setRecordMode();
         rec.start();
-        if (!isAppleMobile()) startOwnMicMeter(); // volume real da voz (no iPhone o Safari não permite junto)
+        if (!IN_CLAUDE && !isAppleMobile()) startOwnMicMeter(); // volume real da voz (no iPhone o Safari não permite junto)
       } else {
         throw new Error('unsupported');
       }
@@ -87,6 +117,7 @@ function useVoice({ serverTranscription, onText, onError }) {
   function stop() {
     const r = ref.current;
     if (!r) return;
+    if (r.dictation) { r.dictation.stop().catch(() => {}); return; }
     r.holding = false;
     if (state === 'starting' || !(r.rec || r.sr)) { r.stopRequested = true; return; }
     navigator.vibrate?.(8);
@@ -122,13 +153,16 @@ function useVoice({ serverTranscription, onText, onError }) {
     stopMeter();
     setPlaybackMode();
     setState('idle');
-    if (r.error === 'not-allowed' || r.error === 'service-not-allowed') return onError('Permita o reconhecimento de voz e o microfone para o app nos Ajustes do iPhone.');
+    if (r.error === 'not-allowed' || r.error === 'service-not-allowed') {
+      if (IN_CLAUDE) { setBlocked(true); return onError('Este app não libera o microfone para a página. Toque no campo e use o microfone do teclado para ditar.'); }
+      return onError('Permita o reconhecimento de voz e o microfone para o app nos Ajustes do iPhone.');
+    }
     const text = (r.text || '').trim();
     if (!text) return onError('Não consegui ouvir nada. Segure o botão enquanto fala.');
     onText(text);
   }
 
-  return { state, live, start, stop, supported, engine: useServer ? 'server' : SR ? 'device' : 'none' };
+  return { state, live, start, stop, supported, consent: Boolean(dictation) };
 }
 
 // ---------------------------------------------------------------------------
@@ -136,12 +170,20 @@ function useVoice({ serverTranscription, onText, onError }) {
 export default function VoiceDock() {
   const { caps, user, refresh, tab } = useApp();
   const toast = useToast();
-  const [text, setText] = useState('');
+  const [text, setText] = useState(() => String(kept.draft || ''));
+  useEffect(() => { kept.draft = text; }, [text]);
   const [sheetOpen, setSheetOpen] = useState(false);
   const { current } = useJarvis();
   const pressRef = useRef(0);
   const tapMode = useRef(false);
   const inputRef = useRef(null);
+  // Os recursos do Claude (ditado, voz) aparecem depois que a página abre.
+  const [, redraw] = useState(0);
+  useEffect(() => {
+    const on = () => redraw((n) => n + 1);
+    window.addEventListener('claude:caps', on);
+    return () => window.removeEventListener('claude:caps', on);
+  }, []);
   const inline = tab === 'inicio'; // na tela inicial, a conversa aparece no console (sem painel)
 
   const voice = useVoice({
@@ -161,8 +203,8 @@ export default function VoiceDock() {
     setText('');
     const client_id = uid();
     window.dispatchEvent(new CustomEvent('jarvis:thinking', { detail: true }));
-    // Se demorar (ex.: IA), avisa que está processando.
-    const slow = setTimeout(() => speak('Um momento.'), 1300);
+    // Se demorar (ex.: IA pensando ou pesquisando), avisa que está processando.
+    const slow = IN_CLAUDE ? 0 : setTimeout(() => speak('Um momento.'), 2400);
     try {
       const r = await api.queued('/api/command', { text: t, client_id, source }, t);
       clearTimeout(slow);
@@ -174,6 +216,7 @@ export default function VoiceDock() {
       // Primeiro diz o que vai fazer, depois o resultado.
       speak([r.ack, ...r.results.map((x) => x.message)].filter(Boolean).join('\n'));
       if (r.results.some((x) => x.type === 'done')) refresh();
+      window.dispatchEvent(new CustomEvent('jarvis:answered'));
     } catch (err) {
       clearTimeout(slow);
       jarvisStore.update(id, { loading: false, response: { results: [{ type: 'error', message: err.message }] } });
@@ -184,17 +227,24 @@ export default function VoiceDock() {
   // Se a voz não tocar, explica o motivo mais provável (uma vez por sessão).
   useEffect(() => {
     let warned = false;
-    const onFail = () => {
-      if (warned) return;
+    const WHY = {
+      sound_off: 'Toque no botão de som, no alto da tela, para ouvir o Jarvis.',
+      no_gesture: 'Toque na tela e fale comigo de novo para eu responder em voz alta.',
+      rate_limited: 'A voz chegou ao limite por agora. As respostas continuam por escrito.',
+      device: 'Não consegui falar. Confira se o iPhone está fora do modo silencioso e com volume, e use Ajustes › Voz do Jarvis › Testar voz.',
+    };
+    const onFail = (e) => {
+      const why = WHY[e.detail];
+      if (warned || !why) return;
       warned = true;
-      toast('🔇 Não consegui falar. Confira: iPhone fora do modo silencioso, volume alto e Ajustes › Voz do Jarvis › Testar voz.', { tone: 'warn', duration: 9000 });
+      toast(why, { tone: 'warn', duration: 8000 });
     };
     window.addEventListener('jarvis:speech-failed', onFail);
     return () => window.removeEventListener('jarvis:speech-failed', onFail);
   }, [toast]);
 
   // Permite que o console da tela inicial envie comandos (atalhos rápidos, correção do texto).
-  useEffect(() => { jarvisStore.submit = submit; });
+  useEffect(() => { jarvisStore.submit = submit; jarvisStore.fill = (t) => { setText(t); inputRef.current?.focus(); }; });
   useEffect(() => { if (inline) setSheetOpen(false); }, [inline]);
 
   // Pressionar e segurar
@@ -204,16 +254,28 @@ export default function VoiceDock() {
     unlockSpeech();
     if (voice.state === 'recording' && tapMode.current) { tapMode.current = false; voice.stop(); return; }
     if (voice.state !== 'idle') return;
-    if (!voice.supported) { toast('Reconhecimento de voz indisponível neste navegador. Use o campo de texto (o ditado do teclado funciona).', { tone: 'warn', duration: 5000 }); inputRef.current?.focus(); return; }
+    if (!voice.supported) { toast('Toque no campo de texto e use o microfone do teclado para ditar.', { tone: 'warn', duration: 5000 }); inputRef.current?.focus(); return; }
     e.currentTarget.setPointerCapture?.(e.pointerId);
     pressRef.current = Date.now();
+    // Com toque na tela, o ditado do Claude só pode começar quando o dedo sai do botão.
+    if (voice.consent && e.pointerType !== 'mouse') { tapMode.current = 'on-release'; return; }
     voice.start();
   };
   const onUp = (e) => {
     e.preventDefault();
+    if (tapMode.current === 'on-release') { tapMode.current = true; voice.start(); return; }
     if (tapMode.current) return;
+    if (voice.state === 'starting' && voice.consent) { tapMode.current = true; return; } // ainda pedindo permissão
     if (Date.now() - pressRef.current < 350) { tapMode.current = true; return; } // toque rápido → modo "toque para parar"
     voice.stop();
+  };
+  // Teclado (Enter/Espaço no botão): liga e desliga.
+  const onKeyboard = () => {
+    if (voice.state === 'recording') { voice.stop(); return; }
+    if (voice.state !== 'idle' || !voice.supported) return;
+    stopSpeaking();
+    tapMode.current = true;
+    voice.start();
   };
   useEffect(() => { if (voice.state === 'idle') tapMode.current = false; }, [voice.state]);
   useEffect(() => { window.dispatchEvent(new CustomEvent('jarvis:listening', { detail: voice.state === 'recording' })); }, [voice.state]);
@@ -222,26 +284,27 @@ export default function VoiceDock() {
 
   return (
     <>
-      <div className="dock">
-        {recording && (
-          <div className="live-bubble">
-            <span className="rec-dot" /> {voice.live || (tapMode.current ? 'Ouvindo… toque para parar' : 'Ouvindo… solte para enviar')}
+      <div className="dock" data-tab={tab}>
+        {(recording || voice.state === 'transcribing') && (
+          <div className="live-bubble" aria-live="polite">
+            {voice.state === 'transcribing' ? <Spinner size={14} /> : <span className="rec-dot" />}
+            <span>{voice.live || (voice.state === 'transcribing' ? 'Transcrevendo…' : tapMode.current ? 'Ouvindo… toque para parar' : 'Ouvindo… solte para enviar')}</span>
           </div>
         )}
-        {voice.state === 'transcribing' && <div className="live-bubble"><Spinner size={14} /> Transcrevendo…</div>}
-        <form className="dock-input" onSubmit={(e) => { e.preventDefault(); submit(text); }}>
-          <Sparkles size={18} className="dock-spark" />
-          <input ref={inputRef} value={text} onChange={(e) => setText(e.target.value)} placeholder="Fale com o Jarvis…" enterKeyHint="send" aria-label="Comando de texto" />
-          {text && <button className="dock-send" aria-label="Enviar"><SendHorizontal size={18} /></button>}
+        <form className={`dock-input ${recording ? 'recording' : ''}`} onSubmit={(e) => { e.preventDefault(); submit(text); }}>
+          <input ref={inputRef} value={text} onChange={(e) => setText(e.target.value)} placeholder="Fale com o Jarvis" enterKeyHint="send" aria-label="Mensagem para o Jarvis" />
+          {text && <button className="dock-send" aria-label="Enviar"><ArrowUp size={20} /></button>}
+          <button
+            type="button"
+            className={`mic ${recording ? 'recording' : ''} ${voice.state === 'transcribing' ? 'busy' : ''}`}
+            onPointerDown={onDown} onPointerUp={onUp} onPointerCancel={onUp}
+            onContextMenu={(e) => e.preventDefault()}
+            onClick={(e) => { if (e.detail === 0) onKeyboard(); }}
+            aria-label={recording ? 'Parar e enviar' : 'Segure para falar'}
+          >
+            {voice.state === 'transcribing' ? <Spinner size={24} /> : <WaveIcon size={30} />}
+          </button>
         </form>
-        <button
-          className={`mic ${recording ? 'recording' : ''} ${voice.state === 'transcribing' ? 'busy' : ''}`}
-          onPointerDown={onDown} onPointerUp={onUp} onPointerCancel={onUp}
-          onContextMenu={(e) => e.preventDefault()}
-          aria-label="Segure para falar"
-        >
-          {voice.state === 'transcribing' ? <Spinner size={26} /> : <WaveIcon size={34} />}
-        </button>
       </div>
 
       <Sheet open={sheetOpen && !inline && !!current} onClose={() => setSheetOpen(false)} title="Jarvis">
@@ -268,29 +331,48 @@ export function JarvisExchange({ ex }) {
   const [draft, setDraft] = useState(ex.transcript);
   useEffect(() => { setEditing(!!ex.editing); setDraft(ex.transcript); }, [ex.id]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <div className="assistant" data-id={ex.id} data-loading={String(!!ex.loading)}>
-      <div className="transcript">
-        <div className="transcript-label">{ex.source === 'voice' ? 'Você disse' : 'Você'}</div>
-        {editing ? (
-          <form onSubmit={(e) => { e.preventDefault(); jarvisStore.submit?.(draft, 'text'); }}>
-            <textarea autoFocus rows={3} value={draft} onChange={(e) => setDraft(e.target.value)} />
-            <div className="row-actions"><button className="btn primary" type="submit"><SendHorizontal size={16} /> Enviar</button></div>
-          </form>
-        ) : (
-          <div className="transcript-text" onClick={() => setEditing(true)}>
-            “{ex.transcript}” <button className="link-btn" aria-label="Corrigir transcrição"><Pencil size={14} /> Corrigir</button>
+    <div className="assistant" data-id={ex.id} data-loading={String(!!ex.loading)} aria-live="polite">
+      {editing ? (
+        <form className="transcript editing" onSubmit={(e) => { e.preventDefault(); jarvisStore.submit?.(draft, 'text'); }}>
+          <textarea autoFocus rows={3} value={draft} onChange={(e) => setDraft(e.target.value)} aria-label="Corrigir o que você disse" />
+          <div className="row-actions">
+            <button type="button" className="btn small ghost" onClick={() => setEditing(false)}>Cancelar</button>
+            <button className="btn small primary" type="submit">Enviar</button>
           </div>
-        )}
-      </div>
-      {ex.loading && <div className="thinking"><Spinner /> Processando…</div>}
+        </form>
+      ) : (
+        <button className="transcript" onClick={() => setEditing(true)} title="Corrigir e enviar de novo">
+          <span>{ex.transcript}</span><Pencil size={14} aria-label="Corrigir" />
+        </button>
+      )}
+      {ex.loading && (ex.partial
+        ? <p className="reply reply-live">{ex.partial}</p>
+        : <div className="thinking"><i /><i /><i /><span>{ex.status || 'Pensando'}</span></div>)}
+      {ex.response?.ack && ex.response.results?.some((x) => x.type === 'done') && ex.response.engine === 'claude' && <p className="reply">{ex.response.ack}</p>}
       {ex.response?.results?.map((r, i) => (
         <ResultCard key={i} result={r} tz={tz} onChange={(nr) => { jarvisStore.setResult(ex.id, i, nr); speak(nr.message); }} onRefresh={refresh} />
       ))}
-      {ex.response?.engine && (
-        <div className="engine-note">
-          {ex.response.engine === 'claude' ? 'Jarvis · IA (Claude)' : ex.response.fallback_reason ? 'IA indisponível — interpretado localmente' : 'Jarvis · interpretação local'}
-        </div>
-      )}
+      {ex.response && <ReplyTools ex={ex} />}
+    </div>
+  );
+}
+
+/** Ouvir de novo / parar, e aviso quando a IA falhou. */
+function ReplyTools({ ex }) {
+  const [speaking, setSpeaking] = useState(false);
+  useEffect(() => {
+    const on = (e) => setSpeaking(!!e.detail);
+    window.addEventListener('jarvis:speaking', on);
+    return () => window.removeEventListener('jarvis:speaking', on);
+  }, []);
+  const text = [ex.response.ack, ...(ex.response.results || []).map((r) => r.message)].filter(Boolean).join('\n');
+  const canSpeak = ttsSupported() && voiceSettings().enabled && text;
+  return (
+    <div className="reply-tools">
+      {canSpeak && (speaking
+        ? <button className="link-btn" onClick={stopSpeaking}><Square size={14} /> Parar</button>
+        : <button className="link-btn" onClick={() => { unlockSpeech(); speak(text); }}><Volume2 size={16} /> Ouvir</button>)}
+      {ex.response.fallback_reason && <span className="engine-note">A IA não respondeu; usei o modo básico.</span>}
     </div>
   );
 }
@@ -327,6 +409,7 @@ function ResultCard({ result, onChange, onRefresh, tz }) {
       else if (result.undo) await api.post('/api/actions/execute', { action: result.undo, confirmed: true });
       else if (result.kind === 'charge_paid') await api.del(`/api/expenses/${d.expense.id}`);
       else if (result.kind === 'income_created') await api.del(`/api/incomes/${d.income.id}`);
+      else if (result.kind === 'memory_created') await api.del(`/api/memories/${d.memory.id}`);
       setUndone(true);
       onRefresh();
       toast('Desfeito.');
@@ -337,7 +420,7 @@ function ResultCard({ result, onChange, onRefresh, tz }) {
     }
   }
 
-  const canUndo = ['income_created', 'expense_created', 'event_created', 'recurrence_created', 'expense_updated', 'event_updated', 'recurrence_cancelled', 'charge_paid'].includes(result.kind);
+  const canUndo = ['memory_created', 'income_created', 'expense_created', 'event_created', 'recurrence_created', 'expense_updated', 'event_updated', 'recurrence_cancelled', 'charge_paid'].includes(result.kind);
 
   if (result.type === 'done') {
     return (
@@ -353,7 +436,7 @@ function ResultCard({ result, onChange, onRefresh, tz }) {
           )}
           {!undone && ['event_created', 'event_updated'].includes(result.kind) && result.data.event?.time && (
             <button className="btn small primary" onClick={() => api.download(`/api/events/${result.data.event.id}/ics`).catch((err) => toast(err.message, { tone: 'error' }))}>
-              <CalendarPlus size={14} /> {IS_LOCAL ? 'Adicionar ao Calendário (ativa os alarmes)' : 'Adicionar ao Calendário'}
+              <CalendarPlus size={14} /> Adicionar ao Calendário{IS_LOCAL ? ' (com alarmes)' : ''}
             </button>
           )}
           {canUndo && !undone && <button className="btn small ghost" disabled={busy} onClick={undo}><Undo2 size={14} /> Desfazer</button>}
@@ -378,7 +461,7 @@ function ResultCard({ result, onChange, onRefresh, tz }) {
   if (result.type === 'choose') {
     return (
       <div className="result">
-        <div className="result-icon info"><Info size={20} /></div>
+        <div className="result-icon info"><CircleHelp size={20} /></div>
         <div className="result-main">
           <div className="result-msg">{result.message}</div>
           <div className="choices">
@@ -389,11 +472,18 @@ function ResultCard({ result, onChange, onRefresh, tz }) {
     );
   }
   if (result.type === 'needs_input') return <NeedsInput result={result} busy={busy} onSubmit={(a) => exec(a)} onCancel={() => onChange({ type: 'answer', message: 'Cancelado.' })} />;
-  const tone = result.type === 'error' ? 'err' : result.type === 'clarify' ? 'warn' : 'info';
+  // Respostas do Jarvis: texto corrido, sem cartão, para ler como uma conversa.
   return (
     <div className={`result result-${result.type}`}>
-      <div className={`result-icon ${tone}`}>{result.type === 'error' ? <TriangleAlert size={20} /> : <Info size={20} />}</div>
-      <div className="result-main"><div className="result-msg pre">{result.message}</div></div>
+      {result.type === 'error' && <div className="result-icon err"><TriangleAlert size={20} /></div>}
+      <div className="result-main">
+        <div className="result-msg pre">{result.message}</div>
+        {result.sources?.length > 0 && (
+          <ul className="sources">
+            {result.sources.map((x) => <li key={x.url}><a href={x.url} target="_blank" rel="noopener noreferrer"><ExternalLink size={13} /> {x.title}</a></li>)}
+          </ul>
+        )}
+      </div>
     </div>
   );
 }

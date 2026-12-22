@@ -1,5 +1,6 @@
-// Voz do Jarvis: síntese de voz do próprio aparelho (gratuita, funciona offline).
+// Voz do Jarvis: dentro do Claude usa a voz do Claude; nas outras versões, a síntese de voz do próprio aparelho.
 import { bumpLevel } from './audioLevel.js';
+import { IN_CLAUDE, use, known, giveUp } from './claude/bridge.js';
 // As preferências ficam salvas neste aparelho, porque as vozes disponíveis variam entre iPhone e computador.
 
 const KEY = 'assist.voice.v1';
@@ -7,27 +8,31 @@ const MALE_HINTS = ['felipe', 'daniel', 'ricardo', 'antonio', 'antônio', 'fabio
 
 export function voiceSettings() {
   try {
-    return { enabled: true, voiceURI: '', rate: 1.0, pitch: 0.85, ...JSON.parse(localStorage.getItem(KEY) || '{}') };
+    return { enabled: true, voiceURI: '', claudeVoice: '', rate: 1.0, pitch: 0.85, ...JSON.parse(localStorage.getItem(KEY) || '{}') };
   } catch {
-    return { enabled: true, voiceURI: '', rate: 1.0, pitch: 0.85 };
+    return { enabled: true, voiceURI: '', claudeVoice: '', rate: 1.0, pitch: 0.85 };
   }
 }
 export function saveVoiceSettings(v) {
   try { localStorage.setItem(KEY, JSON.stringify({ ...voiceSettings(), ...v })); } catch { /* sem armazenamento */ }
 }
 
-export const ttsSupported = () => typeof window !== 'undefined' && 'speechSynthesis' in window;
+const deviceVoice = () => typeof window !== 'undefined' && 'speechSynthesis' in window;
+/** Voz do Claude disponível agora? */
+export const claudeVoiceOn = () => Boolean(IN_CLAUDE && known('tts'));
+export const ttsSupported = () => !muted && (claudeVoiceOn() || deviceVoice());
+let muted = false; // o usuário desligou a leitura em voz alta nas permissões do Claude: não falar de outro jeito
 
 /** Vozes em português (as do Brasil primeiro). */
 export function portugueseVoices() {
-  if (!ttsSupported()) return [];
+  if (!deviceVoice()) return [];
   return speechSynthesis.getVoices()
     .filter((v) => /^pt/i.test(v.lang))
     .sort((a, b) => (b.lang === 'pt-BR') - (a.lang === 'pt-BR') || a.name.localeCompare(b.name));
 }
 
 export function onVoicesReady(fn) {
-  if (!ttsSupported()) return () => {};
+  if (!deviceVoice()) return () => {};
   fn();
   speechSynthesis.addEventListener?.('voiceschanged', fn);
   return () => speechSynthesis.removeEventListener?.('voiceschanged', fn);
@@ -74,12 +79,13 @@ let unlocked = false;
 const SILENT_WAV = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';
 let silentEl = null;
 export function unlockSpeech() {
+  if (claudeVoiceOn()) return; // a voz do Claude só precisa de um toque na página
   try {
     if (navigator.audioSession) navigator.audioSession.type = 'playback';
     silentEl ||= Object.assign(new Audio(SILENT_WAV), { playsInline: true });
     silentEl.play().catch(() => {});
   } catch { /* ignore */ }
-  if (unlocked || !ttsSupported()) return;
+  if (unlocked || !deviceVoice()) return;
   try {
     const u = new SpeechSynthesisUtterance('.');
     u.volume = 0;
@@ -109,6 +115,38 @@ function chunks(text, max = 200) {
   return out;
 }
 
+// ---------------------------------------------------------------- Voz do Claude
+export const CLAUDE_VOICES = [['', 'Automática'], ['buttery', 'Aveludada'], ['rounded', 'Encorpada'], ['airy', 'Leve'], ['glassy', 'Cristalina']];
+let soundButton = null; // { drawn, on } quando a plataforma controla o som (iPhone, Safari, Firefox)
+const failed = (reason) => window.dispatchEvent(new CustomEvent('jarvis:speech-failed', { detail: reason }));
+
+if (IN_CLAUDE) {
+  use('tts').then((t) => {
+    t?.onState?.(({ state }) => setSpeaking(state === 'speaking'));
+    t?.onPosition?.(() => bumpLevel(0.55 + Math.random() * 0.4));
+    t?.onSound?.((s) => { soundButton = s; });
+  });
+}
+/** No iPhone (e no Safari/Firefox), a plataforma desenha o próprio botão de som neste lugar. */
+export async function attachSoundButton(el, tone) {
+  const t = await use('tts');
+  try { return Boolean(await t?.soundButton?.(el, { tone })); } catch { return false; }
+}
+
+async function speakClaude(t, text, s, hooks) {
+  const lines = chunks(text, 1200).slice(0, 12).map((x) => ({ text: x, language: 'pt-BR', ...(s.claudeVoice ? { voice: s.claudeVoice } : {}) }));
+  try {
+    hooks.onstart?.('voz do Claude');
+    await t.speak(lines, { rate: Number(s.rate) || 1, language: 'pt-BR' });
+    hooks.onend?.();
+  } catch (err) {
+    const code = err?.code || 'upstream_error';
+    setSpeaking(false);
+    if (code === 'not_granted') { muted = true; giveUp('tts'); }
+    if (code !== 'stopped') { hooks.onerror?.(code); failed(code); } else if (soundButton?.drawn && !soundButton.on) failed('sound_off');
+  }
+}
+
 let speakSeq = 0;
 let watchdog = 0;
 const setSpeaking = (v) => window.dispatchEvent(new CustomEvent('jarvis:speaking', { detail: v }));
@@ -121,6 +159,7 @@ export function speak(message, { force = false, hooks = {} } = {}) {
   if (!ttsSupported() || (!s.enabled && !force)) return;
   const text = speechText(message);
   if (!text) return;
+  if (claudeVoiceOn()) { speakClaude(known('tts'), text, s, hooks); return; }
   const seq = ++speakSeq;
   const run = () => {
     if (seq !== speakSeq) return; // uma fala mais nova já foi pedida
@@ -142,7 +181,7 @@ export function speak(message, { force = false, hooks = {} } = {}) {
       });
       // Se a fala não começar, avisa (ex.: iPhone no modo silencioso ou voz bloqueada).
       let started = false;
-      setTimeout(() => { if (!started && seq === speakSeq) window.dispatchEvent(new CustomEvent('jarvis:speech-failed')); }, 3000);
+      setTimeout(() => { if (!started && seq === speakSeq) failed('device'); }, 3000);
       window.addEventListener('jarvis:speaking', function onS(e) { if (e.detail) { started = true; window.removeEventListener('jarvis:speaking', onS); } });
       // Alguns navegadores não avisam o fim da fala: destrava a animação depois de um tempo estimado.
       clearTimeout(watchdog);
@@ -161,7 +200,8 @@ export function speak(message, { force = false, hooks = {} } = {}) {
 }
 
 export function stopSpeaking() {
-  if (!ttsSupported()) return;
+  if (claudeVoiceOn()) { known('tts').stop().catch(() => {}); setSpeaking(false); return; }
+  if (!deviceVoice()) return;
   speakSeq++;
   if (speechSynthesis.speaking || speechSynthesis.pending) speechSynthesis.cancel();
   clearTimeout(watchdog);

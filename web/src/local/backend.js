@@ -11,9 +11,10 @@ import * as ag from '../../../server/agenda.js';
 import * as ex from '../../../server/exporters.js';
 import * as cf from '../../../server/cashflow.js';
 import * as mem from '../../../server/memory.js';
-import { runCommand, executeAction } from '../../../server/nlp/execute.js';
+import { runCommand, executeAction, aiMode } from '../../../server/nlp/execute.js';
 import { toCents } from '../../../server/money.js';
 import { today, addDays, isValidZone, nowUtcIso } from '../../../server/time.js';
+import { IN_CLAUDE, known } from '../claude/bridge.js';
 
 const USER_ID = 1;
 
@@ -27,7 +28,7 @@ function loadUser(db) {
 }
 
 function publicUser(u) {
-  return { id: u.id, email: u.email, name: u.name, timezone: u.timezone, settings: { ai_mode: 'local', ...u.settings, reminders_effective: ag.userReminderConfig(u) }, feed_token: null };
+  return { id: u.id, email: u.email, name: u.name, timezone: u.timezone, settings: { ai_mode: IN_CLAUDE ? 'auto' : 'local', ...u.settings, reminders_effective: ag.userReminderConfig(u) }, feed_token: null };
 }
 
 const download = (filename, mime, content) => ({ __download: { filename, mime, content } });
@@ -68,7 +69,11 @@ on('POST', '/api/auth/logout', () => ({ ok: true }));
 
 on('GET', '/api/me', ({ user }) => ({
   user: publicUser(user),
-  capabilities: { local: true, claude: false, model: null, engine: 'local', transcription: false, vapidPublicKey: null },
+  capabilities: {
+    local: true, in_claude: IN_CLAUDE, transcription: false, vapidPublicKey: null, model: null,
+    claude: IN_CLAUDE && known('sample') !== null,
+    engine: IN_CLAUDE ? aiMode(user) : 'local',
+  },
 }));
 on('PATCH', '/api/me', ({ db, user, body }) => {
   const settings = { ...user.settings };
@@ -82,6 +87,7 @@ on('PATCH', '/api/me', ({ db, user, body }) => {
   if (body.settings) {
     const s = body.settings;
     if (s.theme && ['dark', 'light', 'system'].includes(s.theme)) settings.theme = s.theme;
+    if (IN_CLAUDE && ['auto', 'claude', 'local'].includes(s.ai_mode)) settings.ai_mode = s.ai_mode;
     if (typeof s.voice_auto_send === 'boolean') settings.voice_auto_send = s.voice_auto_send;
     sanitizeProfileSettings(s, settings);
     if (typeof s.calendar_prompt === 'boolean') settings.calendar_prompt = s.calendar_prompt;
