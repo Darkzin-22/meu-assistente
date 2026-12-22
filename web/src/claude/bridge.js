@@ -51,4 +51,4 @@ export function boot(start) {
 export const sync = { state: null };
 if (IN_CLAUDE) window.addEventListener('assist:sync', (e) => { sync.state = e.detail.state; });
 
-if (IN_CLAUDE) for (const n of ['sample', 'tts', 'dictation', 'downloads']) use(n);
+if (IN_CLAUDE) for (const n of ['sample', 'tts', 'dictation', 'downloads', 'mcp']) use(n);

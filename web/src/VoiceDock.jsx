@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowUp, Check, TriangleAlert, Undo2, Pencil, CircleCheck, CircleHelp, CalendarPlus, Volume2, Square, ExternalLink } from 'lucide-react';
+import { ArrowUp, Check, TriangleAlert, Undo2, Pencil, CircleCheck, CircleHelp, CalendarPlus, Volume2, Square, ExternalLink, Camera } from 'lucide-react';
 import { api, uid, brl, cap, IS_LOCAL } from './api.js';
 import { Sheet, Spinner, useToast } from './ui.jsx';
 import { useApp } from './context.js';
@@ -8,6 +8,10 @@ import { speak, stopSpeaking, unlockSpeech, setRecordMode, setPlaybackMode, voic
 import { IN_CLAUDE, known, giveUp, kept } from './claude/bridge.js';
 import { bumpLevel, startMeter, startOwnMicMeter, stopMeter, isAppleMobile } from './audioLevel.js';
 import { transcriptFromEvent } from './transcript.js';
+import { closeBrief } from './brief.js';
+
+/** Tudo o que uma resposta diz: o texto do Jarvis e, separado, o que veio do Google. */
+const says = (r) => [r.message, r.external].filter(Boolean).join('\n');
 
 const SR = typeof window !== 'undefined' ? window.SpeechRecognition || window.webkitSpeechRecognition : null;
 
@@ -196,6 +200,7 @@ export default function VoiceDock() {
     t = (t || '').trim();
     if (!t) return;
     unlockSpeech();
+    closeBrief({ silence: false });
     const autoSend = source !== 'voice' || user?.settings?.voice_auto_send !== false;
     const id = jarvisStore.start({ transcript: t, source });
     if (!inline) setSheetOpen(true);
@@ -214,7 +219,7 @@ export default function VoiceDock() {
       }
       jarvisStore.update(id, { loading: false, response: r });
       // Primeiro diz o que vai fazer, depois o resultado.
-      speak([r.ack, ...r.results.map((x) => x.message)].filter(Boolean).join('\n'));
+      speak([r.ack, ...r.results.map(says)].filter(Boolean).join('\n'));
       if (r.results.some((x) => x.type === 'done')) refresh();
       window.dispatchEvent(new CustomEvent('jarvis:answered'));
     } catch (err) {
@@ -224,6 +229,26 @@ export default function VoiceDock() {
       window.dispatchEvent(new CustomEvent('jarvis:thinking', { detail: false }));
     }
   }
+  /** Foto de nota ou comprovante: vira despesa (ou pergunta, se faltar algo). */
+  async function submitPhoto(file) {
+    unlockSpeech();
+    closeBrief({ silence: false });
+    const id = jarvisStore.start({ transcript: 'Foto da nota', source: 'photo', photo: URL.createObjectURL(file) });
+    if (!inline) setSheetOpen(true);
+    window.dispatchEvent(new CustomEvent('jarvis:thinking', { detail: true }));
+    try {
+      const r = await api.post('/api/receipt', { photo: file, client_id: uid() });
+      jarvisStore.update(id, { loading: false, response: r });
+      speak(r.results.map(says).join('\n'));
+      if (r.results.some((x) => x.type === 'done')) refresh();
+    } catch (err) {
+      jarvisStore.update(id, { loading: false, response: { results: [{ type: 'error', message: err.message }] } });
+    } finally {
+      window.dispatchEvent(new CustomEvent('jarvis:thinking', { detail: false }));
+    }
+  }
+  const photoRef = useRef(null);
+
   // Se a voz não tocar, explica o motivo mais provável (uma vez por sessão).
   useEffect(() => {
     let warned = false;
@@ -294,6 +319,10 @@ export default function VoiceDock() {
         <form className={`dock-input ${recording ? 'recording' : ''}`} onSubmit={(e) => { e.preventDefault(); submit(text); }}>
           <input ref={inputRef} value={text} onChange={(e) => setText(e.target.value)} placeholder="Fale com o Jarvis" enterKeyHint="send" aria-label="Mensagem para o Jarvis" />
           {text && <button className="dock-send" aria-label="Enviar"><ArrowUp size={20} /></button>}
+          {caps?.photos && !text && !recording && (
+            <button type="button" className="dock-photo" aria-label="Enviar foto de uma nota" disabled={!!current?.loading} onClick={() => photoRef.current?.click()}><Camera size={23} /></button>
+          )}
+          {caps?.photos && <input ref={photoRef} type="file" accept={caps.photos} hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) submitPhoto(f); }} />}
           <button
             type="button"
             className={`mic ${recording ? 'recording' : ''} ${voice.state === 'transcribing' ? 'busy' : ''}`}
@@ -340,6 +369,8 @@ export function JarvisExchange({ ex }) {
             <button className="btn small primary" type="submit">Enviar</button>
           </div>
         </form>
+      ) : ex.source === 'photo' ? (
+        <div className="transcript photo">{ex.photo && <img src={ex.photo} alt="" onError={(e) => e.currentTarget.remove()} />}<span>{ex.transcript}</span></div>
       ) : (
         <button className="transcript" onClick={() => setEditing(true)} title="Corrigir e enviar de novo">
           <span>{ex.transcript}</span><Pencil size={14} aria-label="Corrigir" />
@@ -350,7 +381,7 @@ export function JarvisExchange({ ex }) {
         : <div className="thinking"><i /><i /><i /><span>{ex.status || 'Pensando'}</span></div>)}
       {ex.response?.ack && ex.response.results?.some((x) => x.type === 'done') && ex.response.engine === 'claude' && <p className="reply">{ex.response.ack}</p>}
       {ex.response?.results?.map((r, i) => (
-        <ResultCard key={i} result={r} tz={tz} onChange={(nr) => { jarvisStore.setResult(ex.id, i, nr); speak(nr.message); }} onRefresh={refresh} />
+        <ResultCard key={i} result={r} tz={tz} onChange={(nr) => { jarvisStore.setResult(ex.id, i, nr); speak(says(nr)); }} onRefresh={refresh} />
       ))}
       {ex.response && <ReplyTools ex={ex} />}
     </div>
@@ -365,7 +396,7 @@ function ReplyTools({ ex }) {
     window.addEventListener('jarvis:speaking', on);
     return () => window.removeEventListener('jarvis:speaking', on);
   }, []);
-  const text = [ex.response.ack, ...(ex.response.results || []).map((r) => r.message)].filter(Boolean).join('\n');
+  const text = [ex.response.ack, ...(ex.response.results || []).map(says)].filter(Boolean).join('\n');
   const canSpeak = ttsSupported() && voiceSettings().enabled && text;
   return (
     <div className="reply-tools">
@@ -409,6 +440,9 @@ function ResultCard({ result, onChange, onRefresh, tz }) {
       else if (result.undo) await api.post('/api/actions/execute', { action: result.undo, confirmed: true });
       else if (result.kind === 'charge_paid') await api.del(`/api/expenses/${d.expense.id}`);
       else if (result.kind === 'income_created') await api.del(`/api/incomes/${d.income.id}`);
+      else if (result.kind === 'goal_created') await api.del(`/api/goals/${d.goal.id}`);
+      else if (result.kind === 'goal_moved') await api.del(`/api/goals/${d.goal.id}/moves/${d.move.id}`);
+      else if (result.kind === 'goal_deleted') await api.post(`/api/goals/${d.goal.id}/restore`);
       else if (result.kind === 'memory_created') await api.del(`/api/memories/${d.memory.id}`);
       setUndone(true);
       onRefresh();
@@ -420,7 +454,7 @@ function ResultCard({ result, onChange, onRefresh, tz }) {
     }
   }
 
-  const canUndo = ['memory_created', 'income_created', 'expense_created', 'event_created', 'recurrence_created', 'expense_updated', 'event_updated', 'recurrence_cancelled', 'charge_paid'].includes(result.kind);
+  const canUndo = ['goal_created', 'goal_moved', 'goal_deleted', 'memory_created', 'income_created', 'expense_created', 'event_created', 'recurrence_created', 'expense_updated', 'event_updated', 'recurrence_cancelled', 'charge_paid'].includes(result.kind);
 
   if (result.type === 'done') {
     return (
@@ -478,6 +512,7 @@ function ResultCard({ result, onChange, onRefresh, tz }) {
       {result.type === 'error' && <div className="result-icon err"><TriangleAlert size={20} /></div>}
       <div className="result-main">
         <div className="result-msg pre">{result.message}</div>
+        {result.external && <div className="result-msg pre external">{result.external}</div>}
         {result.sources?.length > 0 && (
           <ul className="sources">
             {result.sources.map((x) => <li key={x.url}><a href={x.url} target="_blank" rel="noopener noreferrer"><ExternalLink size={13} /> {x.title}</a></li>)}
@@ -498,7 +533,7 @@ function NeedsInput({ result, busy, onSubmit, onCancel }) {
   const d = result.draft;
   let fields = [...result.missing];
   if (fields.includes('changes')) {
-    fields = d.type === 'update_event' ? ['date', 'time'] : d.type === 'update_recurrence' ? ['amount', 'day_of_month'] : ['amount'];
+    fields = d.type === 'update_event' ? ['date', 'time'] : d.type === 'update_recurrence' ? ['amount', 'day_of_month'] : d.type === 'update_goal' ? ['amount', 'date'] : ['amount'];
   }
   const isChanges = result.missing.includes('changes') || d.type === 'update_event';
   const [vals, setVals] = useState(() => Object.fromEntries(fields.map((f) => [f, (isChanges ? d.changes?.[f] : d[f]) ?? ''])));

@@ -24,6 +24,9 @@ Existem três versões do mesmo código. A versão **dentro do Claude** é a ún
 | Custo | Incluído no plano Claude | **Grátis** | ≈ US$ 2–4/mês, mais o uso da IA |
 | Conversa com IA | ✅ Sem chave | — | ✅ Com `ANTHROPIC_API_KEY` |
 | Pesquisa na internet | ✅ | — | ✅ Com a chave |
+| Metas de economia e resumo falado do dia | ✅ | ✅ | ✅ |
+| Foto da nota vira despesa | ✅ | — | — |
+| E-mails (Gmail) e Google Agenda, só leitura | ✅ Com a sua autorização | — | — |
 | Onde ficam os dados | Área privada da conta Claude (celular e computador) | Só no aparelho | No servidor (celular e computador) |
 | Lembretes | Arquivo para o Calendário (1 toque por compromisso) | Alarmes do Calendário do iPhone (1 toque por compromisso) | Notificações automáticas do app |
 | Jarvis (Siri) | — | — | ✅ |
@@ -163,6 +166,9 @@ Exemplos que funcionam (testados):
 | "Remarque minha consulta de amanhã para sexta-feira às 15 horas." | Remarca e reprograma os lembretes |
 | "Desmarque meu compromisso do dia 25 de dezembro." | Pede confirmação; se houver vários no dia, pergunta qual |
 | "Quais compromissos tenho amanhã?" · "Tenho algum compromisso marcado para o Natal?" | Lista a agenda |
+| "Quero juntar 5 mil até dezembro para a viagem" · "Guardei 200 na meta viagem" · "Como estão minhas metas?" | Cria a meta, registra o valor guardado e diz se você está no caminho |
+| "Tenho e-mails novos?" · "Resuma meus e-mails" (dentro do Claude) | Conta e resume os e-mails não lidos |
+| Foto da nota, pelo botão de câmera (dentro do Claude) | Lê a loja, o total e a data e registra a despesa |
 | "Procure açaí" | Pesquisa global |
 
 ---
@@ -208,6 +214,10 @@ Legenda: ✅ implementado e testado automaticamente · 🟡 implementado, teste 
 | Tema escuro (padrão) / claro / automático | ✅ |
 | Calendário assinável (webcal) e .ics por compromisso com alarmes | ✅ |
 | Versão dentro do Claude: conversa, voz, pesquisa na internet e dados iguais no celular e no computador | 🟡 Testada com o Claude simulado, em dois aparelhos ao mesmo tempo. **Falta usar com a conta real e no iPhone.** |
+| Metas de economia: prazo, ritmo, guardar e retirar, avisos no início e no resumo do dia | ✅ |
+| Resumo do dia na primeira abertura, falado (se o navegador exigir, no primeiro toque) | 🟡 Testado com voz simulada. **Falta ouvir no iPhone real.** |
+| Foto da nota vira despesa; conta a vencer pergunta antes; valor ilegível é perguntado | 🟡 Testado com a leitura da IA simulada. **Falta uma nota real.** |
+| E-mails do Gmail e Google Agenda, só leitura | 🟡 Testado com respostas simuladas no formato publicado pelo Google. **Falta usar com a conta real.** |
 | Interpretação pela IA Claude no servidor | 🟡 Testada contra uma imitação local da API (formato do pedido, validação, troca automática para o local em caso de erro). **Falta testar com uma chave real.** |
 | Transcrição no servidor (Groq/OpenAI) | 🟡 Código pronto; **não testado sem chave**. |
 | Login com mais de um usuário / compartilhamento | ⏳ (há suporte no banco; cadastro extra fica bloqueado por padrão — `ALLOW_SIGNUP=true` libera) |
@@ -217,6 +227,7 @@ Legenda: ✅ implementado e testado automaticamente · 🟡 implementado, teste 
 - Senhas com **scrypt**; sessões com token aleatório guardado só como hash; cookie `HttpOnly`, `SameSite=Lax`, `Secure` em produção.
 - Proteção CSRF (cabeçalho obrigatório), limite de tentativas de login, cabeçalhos de segurança (CSP etc.).
 - Exclusões sempre reversíveis (lixeira) e com confirmação; restaurar backup exige digitar "RESTAURAR".
+- Fotos e contas do Google: o texto lido na foto só preenche campos de uma despesa, montada e validada pelo app; assuntos de e-mails e convites não entram no pedido da IA que cria ações, nem são salvos no banco.
 - Idempotência por `client_id` (reenvios não duplicam) e alerta de possível duplicata.
 
 ---
@@ -224,19 +235,19 @@ Legenda: ✅ implementado e testado automaticamente · 🟡 implementado, teste 
 ## 6. Testes
 
 ```bash
-npm test            # 89 testes: interpretador, API completa, push real, IA (simulada), junção de dados
+npm test            # 113 testes: interpretador, metas, leitura de notas, API completa, push real, IA (simulada), junção de dados
 ```
 ```bash
 npm run build
 ```
 ```bash
-npm run e2e         # 19 etapas no navegador emulando um iPhone; gera docs/screenshots/
+npm run e2e         # 20 etapas no navegador emulando um iPhone; gera docs/screenshots/
 ```
 ```bash
-npm run build:local && npm run e2e:local   # versão local servida como no GitHub Pages (11 etapas)
+npm run build:local && npm run e2e:local   # versão local servida como no GitHub Pages (12 etapas)
 ```
 ```bash
-npm run build:claude && npm run e2e:claude   # versão dentro do Claude, com IA, voz e armazenamento simulados e dois aparelhos (18 etapas)
+npm run build:claude && npm run e2e:claude   # versão dentro do Claude, com IA, voz e armazenamento simulados e dois aparelhos (26 etapas)
 ```
 
 ## 7. Estrutura

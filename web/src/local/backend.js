@@ -11,7 +11,9 @@ import * as ag from '../../../server/agenda.js';
 import * as ex from '../../../server/exporters.js';
 import * as cf from '../../../server/cashflow.js';
 import * as mem from '../../../server/memory.js';
-import { runCommand, executeAction, aiMode } from '../../../server/nlp/execute.js';
+import * as goals from '../../../server/goals.js';
+import { canReadPhotos, photoTypes } from '../../../server/nlp/llm.js';
+import { runCommand, runBriefing, runReceipt, executeAction, aiMode } from '../../../server/nlp/execute.js';
 import { toCents } from '../../../server/money.js';
 import { today, addDays, isValidZone, nowUtcIso } from '../../../server/time.js';
 import { IN_CLAUDE, known } from '../claude/bridge.js';
@@ -28,7 +30,7 @@ function loadUser(db) {
 }
 
 function publicUser(u) {
-  return { id: u.id, email: u.email, name: u.name, timezone: u.timezone, settings: { ai_mode: IN_CLAUDE ? 'auto' : 'local', ...u.settings, reminders_effective: ag.userReminderConfig(u) }, feed_token: null };
+  return { id: u.id, email: u.email, name: u.name, timezone: u.timezone, settings: { ai_mode: IN_CLAUDE ? 'auto' : 'local', ...u.settings, reminders_effective: ag.userReminderConfig(u) }, feed_token: null, created_at: u.created_at };
 }
 
 const download = (filename, mime, content) => ({ __download: { filename, mime, content } });
@@ -72,6 +74,7 @@ on('GET', '/api/me', ({ user }) => ({
   capabilities: {
     local: true, in_claude: IN_CLAUDE, transcription: false, vapidPublicKey: null, model: null,
     claude: IN_CLAUDE && known('sample') !== null,
+    photos: user.settings.ai_mode !== 'local' && canReadPhotos() ? photoTypes() : null,
     engine: IN_CLAUDE ? aiMode(user) : 'local',
   },
 }));
@@ -111,8 +114,11 @@ on('GET', '/api/dashboard', ({ db, user }) => {
     upcoming_events: ag.upcomingEvents(db, user, 6),
     recent_expenses: fin.listExpenses(db, USER_ID, { limit: 6 }),
     cashflow: { balance: cf.balanceSummary(db, user), month: cf.periodSummary(db, user, { start: `${t.slice(0, 8)}01`, end: t }) },
+    goals: goals.listGoals(db, user),
   };
 });
+
+on('GET', '/api/briefing', ({ db, user }) => runBriefing(db, user));
 
 on('GET', '/api/categories', ({ db }) => ({ expense: fin.listCategories(db, USER_ID, 'expense'), event: fin.listCategories(db, USER_ID, 'event') }));
 on('POST', '/api/categories', ({ db, body }) => fin.createCategory(db, USER_ID, { ...body, budget_cents: body.budget != null && body.budget !== '' ? toCents(body.budget) : null }));
@@ -185,6 +191,15 @@ on('GET', '/api/accounts', ({ db, user }) => cf.balanceSummary(db, user));
 on('POST', '/api/accounts', ({ db, user, body }) => cf.setAccountBalance(db, user, { name: body.name, amount_cents: toCents(body.balance) }));
 on('DELETE', '/api/accounts/:id', ({ db, user, params }) => cf.deleteAccount(db, user, Number(params.id)));
 
+on('GET', '/api/goals', ({ db, user }) => ({ goals: goals.listGoals(db, user) }));
+on('POST', '/api/goals', ({ db, user, body }) => goals.createGoal(db, user, goals.goalInput(body)));
+on('PATCH', '/api/goals/:id', ({ db, user, params, body }) => goals.updateGoal(db, user, Number(params.id), goals.goalInput(body)));
+on('DELETE', '/api/goals/:id', ({ db, user, params }) => goals.deleteGoal(db, user, Number(params.id)));
+on('POST', '/api/goals/:id/restore', ({ db, user, params }) => goals.restoreGoal(db, user, Number(params.id)));
+on('GET', '/api/goals/:id/moves', ({ db, user, params }) => ({ moves: goals.listMoves(db, user, Number(params.id)) }));
+on('POST', '/api/goals/:id/moves', ({ db, user, params, body }) => goals.moveGoal(db, user, Number(params.id), goals.moveInput(body)));
+on('DELETE', '/api/goals/:id/moves/:move', ({ db, user, params }) => goals.deleteMove(db, user, Number(params.id), Number(params.move)));
+
 on('GET', '/api/memories', ({ db }) => ({ memories: mem.listMemories(db, USER_ID) }));
 on('DELETE', '/api/memories/:id', ({ db, user, params }) => mem.deleteMemory(db, user, Number(params.id)));
 
@@ -195,6 +210,7 @@ on('GET', '/api/search', ({ db, query }) => {
 });
 
 on('POST', '/api/command', ({ db, user, body }) => runCommand(db, user, body.text, { client_id: body.client_id || null, source: body.source === 'voice' ? 'voice' : 'text' }));
+on('POST', '/api/receipt', ({ db, user, body }) => runReceipt(db, user, body.photo, { client_id: body.client_id || null }));
 on('POST', '/api/actions/execute', ({ db, user, body }) => {
   if (!body.action?.type) throw new AppError('Ação inválida.');
   return { result: executeAction(db, user, body.action, { confirmed: body.confirmed === true, source: body.source || 'text' }) };

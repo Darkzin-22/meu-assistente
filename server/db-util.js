@@ -200,6 +200,33 @@ export const MIGRATIONS = [
     UNIQUE (user_id, text)
   );
   `,
+  // v4 — metas de economia e o que foi guardado (ou retirado) em cada uma
+  `
+  CREATE TABLE goals (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    target_cents INTEGER NOT NULL CHECK (target_cents > 0),
+    initial_cents INTEGER NOT NULL DEFAULT 0,  -- já guardado quando a meta foi criada
+    start_date TEXT NOT NULL,
+    deadline TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    deleted_at TEXT
+  );
+  CREATE TABLE goal_moves (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    goal_id INTEGER NOT NULL REFERENCES goals(id) ON DELETE CASCADE,
+    amount_cents INTEGER NOT NULL CHECK (amount_cents <> 0),  -- negativo = retirada
+    date TEXT NOT NULL,
+    source TEXT NOT NULL DEFAULT 'manual',
+    client_id TEXT,
+    created_at TEXT NOT NULL,
+    UNIQUE (user_id, client_id)
+  );
+  CREATE INDEX idx_goal_moves_goal ON goal_moves(goal_id);
+  `,
 ];
 
 

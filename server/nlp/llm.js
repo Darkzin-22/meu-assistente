@@ -63,3 +63,8 @@ export async function thinkWithClaude(text, ctx) {
   if (res.stop_reason === 'schema_enforcement_failed') throw new Error('Resposta da IA fora do formato.');
   return readAnswer({ ...res.parsed_output, web_query: null });
 }
+
+// Ler fotos de notas só existe na versão que abre dentro do Claude.
+export const canReadPhotos = () => false;
+export const photoTypes = () => '';
+export async function readPhoto() { throw new Error('Leitura de fotos indisponível nesta versão.'); }

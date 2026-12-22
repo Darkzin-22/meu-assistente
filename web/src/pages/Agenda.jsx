@@ -5,6 +5,8 @@ import { useApp } from '../context.js';
 import { Segmented, Sheet, Spinner, Empty, Group, Row, useAsync, useToast, useConfirm } from '../ui.jsx';
 import { IconBadge, Icon } from '../icons.jsx';
 import { EventForm } from '../forms.jsx';
+import { useGoogleEvents, mergeEvents } from '../claude/google.js';
+import { CalendarLink, GoogleEventSheet } from '../GooglePanels.jsx';
 
 const WD = ['seg', 'ter', 'qua', 'qui', 'sex', 'sáb', 'dom'];
 const monthLabel = (iso) => cap(new Intl.DateTimeFormat('pt-BR', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(parseISO(iso)));
@@ -13,7 +15,7 @@ const monthStart = (iso) => `${iso.slice(0, 8)}01`;
 const addMonths = (iso, n) => { const d = parseISO(monthStart(iso)); d.setUTCMonth(d.getUTCMonth() + n); return d.toISOString().slice(0, 10); };
 
 export default function Agenda() {
-  const { version, tz, intent } = useApp();
+  const { version, tz, intent, user } = useApp();
   const today = todayISO(tz);
   const [view, setView] = useState('mes');
   const [cursor, setCursor] = useState(today);
@@ -27,11 +29,10 @@ export default function Agenda() {
     return { start: cursor, end: cursor };
   }, [view, cursor]);
   const { data } = useAsync(() => api.get(`/api/events?start=${range.start}&end=${range.end}`), [version, range.start, range.end]);
-  const byDate = useMemo(() => {
-    const m = {};
-    for (const e of data?.events || []) (m[e.date] ||= []).push(e);
-    return m;
-  }, [data]);
+  const google = useGoogleEvents(range.start, range.end, tz);
+  const byDate = {};
+  for (const e of mergeEvents(data?.events || [], google.events)) (byDate[e.date] ||= []).push(e);
+  const googleEvent = String(openId).startsWith('g-') ? google.events.find((e) => e.id === openId) : null;
 
   const move = (n) => {
     if (view === 'mes') setCursor(addMonths(cursor, n));
@@ -100,7 +101,9 @@ export default function Agenda() {
       <Sheet open={creating} onClose={() => setCreating(false)} title="Novo compromisso">
         {creating && <EventForm defaultDate={selected} onDone={() => setCreating(false)} />}
       </Sheet>
-      {openId && <EventDetail id={openId} onClose={() => setOpenId(null)} />}
+      <CalendarLink user={user} google={google} />
+      {googleEvent && <GoogleEventSheet event={googleEvent} onClose={() => setOpenId(null)} />}
+      {openId && !String(openId).startsWith('g-') && <EventDetail id={openId} onClose={() => setOpenId(null)} />}
     </div>
   );
 }

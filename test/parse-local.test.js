@@ -252,3 +252,11 @@ test('pesquisa por voz', () => {
   assert.equal(a.type, 'search');
   assert.equal(a.text, 'açaí');
 });
+
+test('"5 mil", "2,5 mil" e "5 mil e quinhentos" valem o número inteiro', () => {
+  const ctx = { timezone: 'America/Sao_Paulo', now: DateTime.fromISO('2026-12-22T09:00:00-03:00'), categories: ['Outros'], recurrences: [] };
+  for (const [text, amount] of [['gastei 5 mil reais no notebook', 5000], ['paguei 2,5 mil reais no conserto', 2500], ['gastei 5 mil e quinhentos reais na reforma', 5500], ['gastei 5 mil na reforma', 5000], ['gastei R$ 5 mil na reforma', 5000], ['gastei mil reais na reforma', 1000], ['gastei dois mil reais na reforma', 2000], ['gastei 30 reais no almoço', 30]]) {
+    const a = parseLocal(text, ctx).actions[0];
+    assert.deepEqual([a.type, a.amount], ['create_expense', amount], text);
+  }
+});

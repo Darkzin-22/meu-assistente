@@ -4,7 +4,7 @@
 //   remote = base + o que foi feito no outro aparelho (é alterado e vira o resultado)
 // Nada é descartado em silêncio: registros criados nos dois lados são mantidos, com novos números quando coincidem.
 
-const TABLES = ['users', 'categories', 'recurrences', 'recurrence_charges', 'expenses', 'incomes', 'accounts', 'events', 'reminders', 'memories', 'commands', 'audit_log'];
+const TABLES = ['users', 'categories', 'recurrences', 'recurrence_charges', 'expenses', 'incomes', 'accounts', 'events', 'reminders', 'memories', 'goals', 'goal_moves', 'commands', 'audit_log'];
 
 function all(db, sql, params = []) {
   const st = db.prepare(sql);

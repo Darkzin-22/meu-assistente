@@ -13,6 +13,7 @@ import SettingsPage from './pages/Settings.jsx';
 import { IconBadge } from './icons.jsx';
 import { IN_CLAUDE, kept, sync } from './claude/bridge.js';
 import { attachSoundButton } from './speech.js';
+import { configure as configureGoogle } from './claude/google.js';
 
 const TABS = [
   { id: 'inicio', label: 'Início', icon: House, C: Home },
@@ -152,6 +153,7 @@ function Main({ onLogout, offlineBoot }) {
   const loadMe = useCallback(async () => {
     try {
       const [m, c] = await Promise.all([api.get('/api/me'), api.get('/api/categories')]);
+      configureGoogle(m.user.settings.google);
       setMe(m);
       setCategories(c);
       const theme = m.user.settings.theme || 'dark';

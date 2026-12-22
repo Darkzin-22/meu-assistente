@@ -170,6 +170,29 @@ await step('Funciona sem internet (app e dados no aparelho)', async () => {
   await context.setOffline(false);
 });
 
+await step('Meta de economia: semanas depois, o resumo do dia e os avisos dizem que ela está atrasada', async () => {
+  await page2.bringToFront();
+  const end = new Date(Date.now() + 300 * 864e5);
+  await page2.fill('.dock-input input', `Quero juntar 6000 reais até ${end.getDate()}/${end.getMonth() + 1}/${end.getFullYear()} para a viagem`);
+  await page2.press('.dock-input input', 'Enter');
+  await page2.waitForSelector('.result-done:has-text("Você está no caminho")');
+  assert.equal(await page2.locator('.day-brief').count(), 0); // no primeiro dia não há resumo
+  await page2.waitForTimeout(600); // grava no aparelho
+  await page2.close();
+  const later = await context.newPage();
+  await later.clock.install({ time: new Date(Date.now() + 75 * 864e5) });
+  await later.goto(BASE);
+  await later.waitForSelector('.day-brief');
+  assert.match(await later.locator('.day-brief').innerText(), /Sua meta Viagem está R\$\s[\d.,]+ abaixo do ritmo/);
+  await later.waitForSelector('.tone-alert .row:has-text("Meta Viagem")');
+  await later.waitForSelector('.boot', { state: 'detached' });
+  await later.screenshot({ path: path.join(SHOTS, 'local-03-resumo-do-dia.png') });
+  await later.click('[aria-label="Fechar resumo"]');
+  await later.click('.tone-alert .row:has-text("Meta Viagem")');
+  await later.waitForSelector('.sheet .goal-hero');
+  await later.close();
+});
+
 await step('Nenhuma chamada a servidor de dados (só arquivos estáticos)', async () => {
   const api = requests.filter((u) => u.includes('/api/'));
   assert.deepEqual(api, []);

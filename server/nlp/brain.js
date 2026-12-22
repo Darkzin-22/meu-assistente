@@ -46,6 +46,13 @@ TIPOS DE AÇÃO (campo "type"; inclua apenas os campos usados)
 - query_recurrences: assinaturas/fixas. kind (subscription|fixed|null), category, within_days ("vencem nos próximos N dias").
 - forecast: quanto vai gastar. period {start, end}.
 - search: procurar um registro no app. text.
+- create_goal: meta de economia ("quero juntar 5 mil até dezembro para a viagem"). name (curto, ex.: "Viagem"), amount = quanto quer juntar, date = prazo (YYYY-MM-DD; mês sem dia = último dia do mês; null se não disse). Limite de gasto NÃO é meta.
+- save_goal: guardou dinheiro para uma meta. target.text = nome da meta (null se não disse), amount. Não é despesa.
+- withdraw_goal: tirou dinheiro de uma meta. target.text, amount.
+- update_goal: mudar valor ou prazo. target.text; changes.amount e/ou changes.date.
+- delete_goal: apagar uma meta. target.text.
+- query_goals: como estão as metas, quanto falta, se está no caminho. text = nome da meta ou null.
+- query_mail: ver os e-mails novos do usuário. text = "summary" se pediu um resumo. Você não vê os e-mails: o sistema mostra.
 - briefing: cumprimento ("bom dia", "oi Jarvis") ou pedido de resumo do dia.
 - remember: fato pessoal duradouro que o usuário pediu para lembrar ("lembre que sou alérgico a camarão"). text = o fato, curto, em terceira pessoa ("É alérgico a camarão"). Não use para lembretes com data (isso é create_event) nem para senhas, números de cartão ou documentos.
 - forget: esquecer um fato. text = palavras do fato.
@@ -55,7 +62,7 @@ DATAS (use a data atual do contexto)
 - Compromisso sem ano ou só com dia da semana = PRÓXIMA ocorrência; despesa = a mais recente que já passou.
 - "4 da tarde" = 16:00; "meio-dia" = 12:00; "8 da noite" = 20:00. "neste mês" = do dia 1 ao último; "semana" = segunda a domingo.
 
-SE FALTAR INFORMAÇÃO, use "missing" e mantenha o resto: create_event sem horário → ["time"], sem data → ["date"]; create_expense sem valor → ["amount"]; create_recurrence sem nome → ["name"], mensal/anual sem dia → ["day_of_month"].
+SE FALTAR INFORMAÇÃO, use "missing" e mantenha o resto: create_event sem horário → ["time"], sem data → ["date"]; create_expense sem valor → ["amount"]; create_recurrence sem nome → ["name"], mensal/anual sem dia → ["day_of_month"]; create_goal sem nome → ["name"], sem valor → ["amount"].
 Para registros existentes, use o nome exatamente como aparece no contexto.`;
 
 /** Exemplo de formato para quando não há saída estruturada garantida pela API. */
@@ -76,8 +83,10 @@ export function buildContext(ctx) {
   add('O que você já sabe sobre o usuário', ctx.memories);
   add('Situação financeira', ctx.financeInfo);
   add('Assinaturas, contas fixas e rendas cadastradas', ctx.recurrenceInfo);
+  add('Metas de economia', ctx.goalsInfo);
   add('Próximos compromissos', ctx.upcomingInfo);
   add('Despesas recentes', ctx.recentExpenses);
+  if (ctx.googleCalendar) L.push('O usuário também usa o Google Agenda, que você não vê: em perguntas sobre a agenda, use query_events, e o app completa com o que está lá. Não diga que ele está livre.');
   if (ctx.city) L.push(`Cidade do usuário (para clima): ${ctx.city}.`);
   if (ctx.history?.length) L.push('', 'Conversa recente:', ...ctx.history.map((h) => `Usuário: ${h.user}\nJarvis: ${h.jarvis}`));
   return L.join('\n');
@@ -145,7 +154,7 @@ export function partialReply(text) {
 
 /** Pedidos em que o interpretador local acerta com segurança: respondem na hora, sem esperar a IA. */
 const NEEDS_THINKING = /\b(acha|achas|vale a pena|devo|deveria|sera que|por ?que|como (eu )?(posso|faco|fazer|economiz)|explic\w+|aconselh\w+|conselho|suger\w+|sugest\w+|recomend\w+|dicas?|ideias?|opiniao|planej\w+|plano|economizar|compar\w+|analis\w+|melhor|pior|ajud[ae]\w*|na verdade|ess[ea](?! (?:mes|semana|ano)\b)|isso|aquele|aquela|ultim[oa]|nao era|errei|corrig\w+)\b/;
-const SURE = new Set(['create_expense', 'create_income', 'set_balance', 'create_recurrence', 'create_event', 'query_balance', 'query_income', 'query_expenses', 'query_events', 'query_recurrences', 'forecast', 'briefing', 'small_talk']);
+const SURE = new Set(['create_expense', 'create_income', 'set_balance', 'create_recurrence', 'create_event', 'query_balance', 'query_income', 'query_expenses', 'query_events', 'query_recurrences', 'forecast', 'briefing', 'small_talk', 'create_goal', 'save_goal', 'query_goals', 'query_mail']);
 export function isSureLocal(text, actions) {
   const n = String(text).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   const words = n.split(/\s+/).filter(Boolean).length;
@@ -157,7 +166,7 @@ export function isSureLocal(text, actions) {
       return ['time', 'date', 'thanks', 'bye'].includes(a.text) || String(a.text).startsWith('math:');
     }
     // Uma pergunta não pode virar registro ("será que gasto 200 num tênis?").
-    if (/^create_|^set_/.test(a.type) && /\?\s*$/.test(n)) return false;
+    if (/^create_|^set_|^save_/.test(a.type) && /\?\s*$/.test(n)) return false;
     const label = a.description || a.title || a.name || '';
     return label.split(/\s+/).length <= 7;
   });

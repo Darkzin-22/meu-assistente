@@ -15,9 +15,10 @@ import * as ag from './agenda.js';
 import * as push from './push.js';
 import * as ex from './exporters.js';
 import { expensesXlsx } from './xlsx.js';
-import { runCommand, executeAction, aiMode, _engineInfo } from './nlp/execute.js';
+import { runCommand, runBriefing, executeAction, aiMode, _engineInfo } from './nlp/execute.js';
 import * as cf from './cashflow.js';
 import * as mem from './memory.js';
+import * as goals from './goals.js';
 import * as jarvis from './jarvis.js';
 import { transcribe, transcriptionAvailable } from './transcribe.js';
 import { toCents } from './money.js';
@@ -105,7 +106,7 @@ export async function buildApp(db, { logger = false, serveStatic = true } = {}) 
   });
 
   function publicUser(u) {
-    return { id: u.id, email: u.email, name: u.name, timezone: u.timezone, settings: { reminders: ag.userReminderConfig(u), ai_mode: u.settings.ai_mode || 'auto', ...u.settings, reminders_effective: ag.userReminderConfig(u) }, feed_token: u.feed_token };
+    return { id: u.id, email: u.email, name: u.name, timezone: u.timezone, settings: { reminders: ag.userReminderConfig(u), ai_mode: u.settings.ai_mode || 'auto', ...u.settings, reminders_effective: ag.userReminderConfig(u) }, feed_token: u.feed_token, created_at: u.created_at };
   }
 
   app.get('/api/me', async (req) => ({
@@ -175,8 +176,11 @@ export async function buildApp(db, { logger = false, serveStatic = true } = {}) 
       upcoming_events: ag.upcomingEvents(db, u, 6),
       recent_expenses: fin.listExpenses(db, u.id, { limit: 6 }),
       cashflow: { balance: cf.balanceSummary(db, u), month: cf.periodSummary(db, u, { start: `${t.slice(0, 8)}01`, end: t }) },
+      goals: goals.listGoals(db, u),
     };
   });
+
+  app.get('/api/briefing', async (req) => { rec.materializeCharges(db, req.user); return runBriefing(db, req.user); });
 
   // ---------------------------------------------------------------- categorias
   app.get('/api/categories', async (req) => ({ expense: fin.listCategories(db, req.user.id, 'expense'), event: fin.listCategories(db, req.user.id, 'event') }));
@@ -290,6 +294,16 @@ export async function buildApp(db, { logger = false, serveStatic = true } = {}) 
   app.get('/api/accounts', async (req) => cf.balanceSummary(db, req.user));
   app.post('/api/accounts', async (req) => cf.setAccountBalance(db, req.user, { name: req.body?.name, amount_cents: toCents(req.body?.balance) }));
   app.delete('/api/accounts/:id', async (req) => cf.deleteAccount(db, req.user, Number(req.params.id)));
+
+  // ---------------------------------------------------------------- Metas de economia
+  app.get('/api/goals', async (req) => ({ goals: goals.listGoals(db, req.user) }));
+  app.post('/api/goals', async (req) => goals.createGoal(db, req.user, goals.goalInput(req.body)));
+  app.patch('/api/goals/:id', async (req) => goals.updateGoal(db, req.user, Number(req.params.id), goals.goalInput(req.body)));
+  app.delete('/api/goals/:id', async (req) => goals.deleteGoal(db, req.user, Number(req.params.id)));
+  app.post('/api/goals/:id/restore', async (req) => goals.restoreGoal(db, req.user, Number(req.params.id)));
+  app.get('/api/goals/:id/moves', async (req) => ({ moves: goals.listMoves(db, req.user, Number(req.params.id)) }));
+  app.post('/api/goals/:id/moves', async (req) => goals.moveGoal(db, req.user, Number(req.params.id), goals.moveInput(req.body)));
+  app.delete('/api/goals/:id/moves/:move', async (req) => goals.deleteMove(db, req.user, Number(req.params.id), Number(req.params.move)));
 
   // ---------------------------------------------------------------- Memórias do Jarvis
   app.get('/api/memories', async (req) => ({ memories: mem.listMemories(db, req.user.id) }));

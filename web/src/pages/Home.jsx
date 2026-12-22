@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   CalendarDays, Clock, Bell, Camera, MapPin, Sun, Moon, CloudSun, Cloud, CloudFog, CloudDrizzle,
-  CloudRain, CloudSnow, CloudLightning, Droplets, Wind, LocateFixed, RefreshCw, CalendarPlus, ReceiptText, Wallet, MessageCircle,
+  CloudRain, CloudSnow, CloudLightning, Droplets, Wind, LocateFixed, RefreshCw, CalendarPlus, ReceiptText, Wallet, MessageCircle, Volume2, Square, X,
 } from 'lucide-react';
 import { api, brl, relDay, cap } from '../api.js';
 import { useApp } from '../context.js';
@@ -11,6 +11,10 @@ import { Progress } from '../charts.jsx';
 import { JarvisExchange } from '../VoiceDock.jsx';
 import { useJarvis, jarvisStore } from '../jarvisStore.js';
 import Orb from '../Orb.jsx';
+import { ttsSupported, voiceSettings, stopSpeaking } from '../speech.js';
+import { useBrief, maybeBrief, sayBrief, closeBrief } from '../brief.js';
+import { MailPanel, CalendarLink, GoogleEventSheet } from '../GooglePanels.jsx';
+import { useGoogleEvents, mergeEvents, homeRange } from '../claude/google.js';
 import { getWeather, findCity, currentPosition, refreshWeather, WEATHER_ON_DEMAND } from '../weatherClient.js';
 
 const WEATHER_ICON = { clear: Sun, partly: CloudSun, cloudy: Cloud, fog: CloudFog, drizzle: CloudDrizzle, rain: CloudRain, snow: CloudSnow, storm: CloudLightning };
@@ -18,6 +22,8 @@ const WEATHER_ICON = { clear: Sun, partly: CloudSun, cloudy: Cloud, fog: CloudFo
 export default function Home() {
   const { version, user, tz, setTab, refresh } = useApp();
   const { data, loading, error } = useAsync(() => api.get('/api/dashboard'), [version]);
+  const ready = Boolean(data) && !data?._offline;
+  useEffect(() => { if (ready) maybeBrief(user, tz); }, [ready, user, tz, version]);
   if (!data && loading) return <div className="splash inline"><Spinner /></div>;
   if (!data) return <Empty title="Não foi possível carregar" text={error?.message} />;
   const first = (user?.name || '').split(' ')[0];
@@ -28,13 +34,15 @@ export default function Home() {
         <Hello user={user} first={first} tz={tz} />
         {data._offline && <div className="banner warn">Sem conexão. Mostrando os últimos dados salvos.</div>}
         <Presence tz={tz} />
+        <DayBrief />
         <Conversation />
       </div>
 
       <aside className="brief" aria-label="Hoje">
         <WeatherPanel user={user} />
-        <AgendaPanel events={data.upcoming_events} tz={tz} setTab={setTab} />
-        <AlertsPanel data={data} tz={tz} refresh={refresh} />
+        <AgendaPanel user={user} events={data.upcoming_events} tz={tz} setTab={setTab} />
+        <MailPanel user={user} tz={tz} />
+        <AlertsPanel data={data} tz={tz} refresh={refresh} setTab={setTab} />
       </aside>
     </div>
   );
@@ -92,7 +100,8 @@ function orbSize(talking) {
 }
 function Presence({ tz }) {
   const { current } = useJarvis();
-  const talking = Boolean(current);
+  const brief = useBrief();
+  const talking = Boolean(current || brief);
   const [now, setNow] = useState(new Date());
   const [state, setState] = useState('idle');
   const [size, setSize] = useState(() => orbSize(talking));
@@ -126,6 +135,31 @@ function Presence({ tz }) {
       <Orb size={size} />
       <div className={`orb-label orb-label-${state}`} aria-live="polite">{STATE_LABEL[state] || <time>{time}</time>}</div>
     </div>
+  );
+}
+
+// ---------------------------------------------------------------- Resumo do dia
+function DayBrief() {
+  const brief = useBrief();
+  const [speaking, setSpeaking] = useState(false);
+  useEffect(() => {
+    const on = (e) => setSpeaking(!!e.detail);
+    window.addEventListener('jarvis:speaking', on);
+    return () => window.removeEventListener('jarvis:speaking', on);
+  }, []);
+  if (!brief) return null;
+  return (
+    <section className="day-brief" aria-label="Resumo de hoje">
+      <div className="day-brief-head">
+        <h2>Resumo de hoje</h2>
+        {ttsSupported() && voiceSettings().enabled && (speaking
+          ? <button className="link-btn" onClick={stopSpeaking}><Square size={14} /> Parar</button>
+          : <button className="link-btn" onClick={sayBrief}><Volume2 size={16} /> Ouvir</button>)}
+        <button className="icon-btn" aria-label="Fechar resumo" onClick={() => closeBrief()}><X size={19} /></button>
+      </div>
+      <p>{brief.message}</p>
+      {brief.external && <p>{brief.external}</p>}
+    </section>
   );
 }
 
@@ -263,27 +297,35 @@ function CitySheet({ onClose }) {
 }
 
 // ---------------------------------------------------------------- Agenda
-function AgendaPanel({ events, tz, setTab }) {
+function AgendaPanel({ user, events, tz, setTab }) {
+  const { today, end } = homeRange(tz);
+  const google = useGoogleEvents(today, end, tz);
+  const [open, setOpen] = useState(null);
+  const now = new Intl.DateTimeFormat('pt-BR', { timeZone: tz, hour: '2-digit', minute: '2-digit' }).format(new Date());
+  const list = mergeEvents(events, google.events.filter((e) => e.date > today || !e.time || (e.end || e.time) >= now)).slice(0, 6);
   return (
     <Group className="tone-agenda" title="Próximos compromissos" action={<button className="link-btn" onClick={() => setTab('agenda')}>Ver agenda</button>}>
-      {events.length ? events.map((e) => (
+      {list.length ? list.map((e) => (
         <Row key={e.id} icon={<IconBadge name={e.icon || e.category_icon} color={e.category_color} image={e.image} size={34} />} title={e.title}
           subtitle={<><Clock size={14} /> {relDay(e.date, tz)}{e.time ? ` · ${e.time}` : ' · dia inteiro'}</>}
-          onClick={() => setTab('agenda', { event: e.id })} />
+          onClick={() => (e.google ? setOpen(e) : setTab('agenda', { event: e.id }))} />
       )) : <Empty icon={<CalendarDays size={28} />} title="Agenda livre" text='Diga "marque dentista sexta às 15h" e eu anoto.' />}
+      <CalendarLink user={user} google={google} />
+      {open && <GoogleEventSheet event={open} onClose={() => setOpen(null)} />}
     </Group>
   );
 }
 
 // ---------------------------------------------------------------- Mensagens e alertas
-function AlertsPanel({ data, tz, refresh }) {
+function AlertsPanel({ data, tz, refresh, setTab }) {
   const toast = useToast();
   const over = data.stats.budgets.filter((b) => b.pct >= 0.8);
+  const goals = (data.goals || []).filter((g) => g.state === 'behind' || g.state === 'late').slice(0, 3);
   const soon = data.upcoming_charges.filter((o) => o.status !== 'pending').slice(0, 4);
   async function confirmCharge(ch) {
     try { await api.post(`/api/charges/${ch.id}/confirm`); toast(`${ch.name} confirmado.`, { tone: 'ok' }); refresh(); } catch (err) { toast(err.message, { tone: 'error' }); }
   }
-  const empty = !data.pending_charges.length && !over.length && !soon.length;
+  const empty = !data.pending_charges.length && !over.length && !soon.length && !goals.length;
   return (
     <Group className="tone-alert" title="Contas e avisos">
       {data.pending_charges.slice(0, 5).map((ch) => (
@@ -296,6 +338,9 @@ function AlertsPanel({ data, tz, refresh }) {
           <div className="budget-top"><span>Orçamento de {b.name}</span><span className={b.pct >= 1 ? 'neg' : 'warn-text'}>{brl(b.spent_cents)} / {brl(b.budget_cents)}</span></div>
           <Progress value={b.pct} />
         </div>
+      ))}
+      {goals.map((g) => (
+        <Row key={`g${g.id}`} icon={<IconBadge name="target" color="#0B8A5A" size={32} />} title={`Meta ${g.name}`} subtitle={<span className="wrap">{g.pace_text}</span>} onClick={() => setTab('financas', { goal: g.id })} />
       ))}
       {soon.map((o) => (
         <Row key={`s${o.recurrence_id}-${o.due_date}`} icon={<IconBadge name={o.category_icon || 'repeat'} color={o.category_color || '#7C5CFF'} size={32} />} title={o.name}

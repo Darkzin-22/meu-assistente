@@ -6,6 +6,7 @@ import { Group, Row, Toggle, Segmented, Sheet, Field, Spinner, Empty, ColorPicke
 import { IconBadge, Icon, ICON_KEYS } from '../icons.jsx';
 import { voiceSettings, saveVoiceSettings, portugueseVoices, onVoicesReady, speak, ttsSupported, claudeVoiceOn, CLAUDE_VOICES } from '../speech.js';
 import { IN_CLAUDE } from '../claude/bridge.js';
+import { GoogleSettings } from '../GooglePanels.jsx';
 
 const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const isStandalone = window.matchMedia?.('(display-mode: standalone)').matches || navigator.standalone === true;
@@ -29,7 +30,14 @@ export default function SettingsPage() {
 
       {!IS_LOCAL && <JarvisGroup />}
 
+      {IN_CLAUDE && <GoogleSettings user={user} />}
+
       <VoiceGroup />
+      <Group title="Resumo do dia" footer="Na primeira vez que você abre o app no dia, eu conto como está a sua agenda, as contas e as metas.">
+        <Row icon={<IconBadge name="calendar" color="#0097B8" size={30} />} title="Contar o meu dia ao abrir">
+          <Toggle label="Contar o meu dia ao abrir" checked={s.daily_brief !== false} onChange={(v) => save({ settings: { daily_brief: v } })} />
+        </Row>
+      </Group>
       <MemoriesGroup />
 
       <Group title="Aparência">
@@ -153,7 +161,7 @@ function MemoriesGroup() {
         <Row key={m.id} title={<span className="wrap">{m.text}</span>}>
           <button className="icon-btn" aria-label={`Esquecer: ${m.text}`} onClick={() => remove(m)}><Trash2 size={18} /></button>
         </Row>
-      )) : <div className="empty-line">Nada guardado ainda.</div>}
+      )) : <div className="empty-line">{data ? 'Nada guardado ainda.' : <Spinner size={17} />}</div>}
     </Group>
   );
 }
@@ -498,8 +506,8 @@ function EventTrash({ onClose }) {
   );
 }
 
-const ENTITY = { expense: 'Despesa', event: 'Compromisso', recurrence: 'Assinatura', charge: 'Cobrança', category: 'Categoria', user: 'Conta', backup: 'Backup', memory: 'Memória', income: 'Entrada', account: 'Conta do banco' };
-const ACTION = { create: 'criado(a)', update: 'alterado(a)', delete: 'excluído(a)', restore: 'restaurado(a)', purge: 'apagado(a) definitivamente', cancel: 'cancelado(a)', pause: 'pausado(a)', resume: 'reativado(a)', reschedule: 'remarcado', complete: 'concluído', confirm: 'paga', skip: 'ignorada', register: 'criada', settings: 'ajustes alterados', password_change: 'senha alterada' };
+const ENTITY = { expense: 'Despesa', event: 'Compromisso', recurrence: 'Assinatura', charge: 'Cobrança', category: 'Categoria', user: 'Conta', backup: 'Backup', memory: 'Memória', income: 'Entrada', account: 'Conta do banco', goal: 'Meta' };
+const ACTION = { create: 'criado(a)', update: 'alterado(a)', delete: 'excluído(a)', restore: 'restaurado(a)', purge: 'apagado(a) definitivamente', cancel: 'cancelado(a)', pause: 'pausado(a)', resume: 'reativado(a)', reschedule: 'remarcado', complete: 'concluído', confirm: 'paga', skip: 'ignorada', register: 'criada', settings: 'ajustes alterados', password_change: 'senha alterada', save: 'recebeu dinheiro', withdraw: 'teve uma retirada', undo: 'teve um lançamento desfeito' };
 function AuditSheet({ onClose }) {
   const { data } = useAsync(() => api.get('/api/audit?limit=200', { cache: false }), []);
   const label = (e) => {

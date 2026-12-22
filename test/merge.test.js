@@ -77,3 +77,14 @@ test('a mesma cobrança paga em um aparelho e pendente no outro vira uma só, pa
   assert.deepEqual(q(b, 'SELECT status, expense_id FROM recurrence_charges'), [['paid', 3]]);
   assert.deepEqual(q(b, 'SELECT id, description, charge_id FROM expenses WHERE id>1 ORDER BY id'), [[2, 'Outro gasto', null], [3, 'Netflix', 1]]);
 });
+
+test('valores guardados na mesma meta pelos dois aparelhos se somam, e metas novas são mantidas', () => {
+  const goal = (d, name) => d.run(`INSERT INTO goals (user_id,name,target_cents,start_date,created_at,updated_at) VALUES (1,?,100000,'2026-12-22',?,?)`, [name, N, N]);
+  const save = (d, id, c, key) => d.run(`INSERT INTO goal_moves (user_id,goal_id,amount_cents,date,client_id,created_at) VALUES (1,?,?,'2026-12-22',?,?)`, [id, c, key, N]);
+  const base = fresh(); goal(base, 'Viagem');
+  const a = copy(base), b = copy(base);
+  save(a, 1, 1000, 'a1'); goal(a, 'Moto'); save(a, 2, 300, 'a2');
+  save(b, 1, 2000, 'b1'); goal(b, 'Casa'); save(b, 2, 500, 'b2');
+  mergeInto(base, a, b);
+  assert.deepEqual(q(b, 'SELECT g.name, SUM(m.amount_cents) FROM goals g JOIN goal_moves m ON m.goal_id=g.id GROUP BY g.id ORDER BY g.name'), [['Casa', 500], ['Moto', 300], ['Viagem', 3000]]);
+});

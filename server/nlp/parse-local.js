@@ -68,6 +68,13 @@ function convertNumberWords(t) {
     // "meia" não é tratada aqui.
     const val = wordsToNumber(words);
     if (val === null) continue;
+    // "5 mil" e "5 mil e quinhentos": o número que vem antes multiplica o "mil".
+    const lead = words[0] === 'mil' ? /(\d{1,3}(?:[.,]\d)?)\s+$/.exec(t.n.slice(0, m.index)) : null;
+    if (lead) {
+      const k = Number(lead[1].replace(',', '.'));
+      t.replace(m.index - lead[0].length, m.index + raw.length, `${Math.round(k * 1000) + (val - 1000)}${/^\s*(?:reais|real|contos?|pilas?|r\$)/.test(after) ? '' : ' reais'}`);
+      continue;
+    }
     t.replace(m.index, m.index + raw.length, String(val));
   }
 }
@@ -399,6 +406,93 @@ function extractRecurrenceName(t, existing = []) {
 // ---------------------------------------------------------------------------
 // Ponto de entrada
 // ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// Metas de economia
+// ---------------------------------------------------------------------------
+/** Prazo de uma meta: "até dezembro", "em 10 meses", "até o fim do ano", "até 25/12/2027". Remove do texto. */
+function extractDeadline(t, today) {
+  let m;
+  const iso = (d) => d.toISODate();
+  const P = '(?:\\b(?:ate|em|no|na|o|a|para|pra|pro|de|do|ao)\\s+)*';
+  const END = '(?:(?:fim|final|comeco|inicio|meados)\\s+(?:de|do)\\s+)?';
+  if ((m = t.cut(new RegExp(`${P}\\b(?:fim|final)\\s+d[oe](?:ste|sse)?\\s+ano(\\s+que vem)?\\b`)))) return iso(today.plus({ years: m[1] ? 1 : 0 }).endOf('year'));
+  if ((m = t.cut(new RegExp(`${P}\\b(?:ano que vem|proximo ano)\\b`)))) return iso(today.plus({ years: 1 }).endOf('year'));
+  if ((m = t.cut(new RegExp(`${P}\\b(?:mes que vem|proximo mes)\\b`)))) return iso(today.plus({ months: 1 }).endOf('month'));
+  if ((m = t.cut(/\b(?:daqui a|daqui|em|dentro de|no prazo de)\s+(\d{1,3}|um|uma)\s+(meses|mes|anos?|semanas?)\b/))) {
+    const k = /^\d/.test(m[1]) ? Number(m[1]) : 1;
+    return iso(today.plus(m[2].startsWith('m') ? { months: k } : m[2].startsWith('a') ? { years: k } : { weeks: k }));
+  }
+  if (!new RegExp(`\\b\\d{1,2}(?:o|º)?\\s+de\\s+${MONTH_RE}\\b`).test(t.n) && (m = t.cut(new RegExp(`${P}${END}\\b${MONTH_RE}\\b(?:\\s+(?:de|do)\\s+(\\d{4}|ano que vem))?`)))) {
+    let d = DateTime.fromObject({ year: today.year, month: MONTHS[m[1]] }).endOf('month').startOf('day');
+    if (/^\d/.test(m[2] || '')) d = d.set({ year: Number(m[2]) }).endOf('month').startOf('day');
+    else if (m[2]) d = d.plus({ years: 1 }).endOf('month').startOf('day');
+    // "até dezembro" dito no fim de dezembro é o dezembro seguinte.
+    else if (d.diff(today, 'days').days < 15) d = d.plus({ years: 1 }).endOf('month').startOf('day');
+    return iso(d);
+  }
+  if ((m = t.cut(new RegExp(`${P}${END}(?<![/.-])\\b(20\\d{2})\\b`)))) return iso(DateTime.fromObject({ year: Number(m[1]), month: 12, day: 31 }));
+  return extractDate(t, today, 'future');
+}
+
+const GOAL_WORDS = ['meta', 'metas', 'de', 'da', 'do', 'das', 'dos', 'na', 'no', 'para', 'pra', 'pro', 'a', 'o', 'as', 'os', 'minha', 'minhas', 'meu', 'uma', 'um', 'com', 'e', 'em', 'que', 'nome', 'chamada', 'chamado', 'economia', 'economias', 'comprar', 'fazer', 'guardar', 'juntar', 'nova', 'reais'];
+
+/** Reconhece criar, guardar, retirar, mudar, apagar e consultar metas. Devolve uma ação ou null. */
+function parseGoal(t, today, goals, isQuestion, money) {
+  const n = t.n;
+  const hasWord = /\bmetas?\b/.test(n);
+  const named = [...goals].sort((a, b) => b.length - a.length).find((g) => norm(g).length > 2 && new RegExp(`\\b${norm(g).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`).test(n)) || null;
+  // Teto de gastos é orçamento, não meta de economia.
+  if (/\b(gastar|gasto|gastos|orcamento)\b/.test(n)) return null;
+  const rest = (drop) => { const x = t.clone(); if (money.length) extractMoney(x); x.cutAll(drop); stripLead(x, GOAL_WORDS); stripTrail(x, GOAL_WORDS); return tidy(x.o.replace(/[?!]/g, '')); };
+  const ref = (drop) => ({ text: named || rest(drop) || null });
+
+  if (hasWord && /\b(apag\w+|exclu\w+|remov\w+|delet\w+|cancel\w+)\b/.test(n)) return action('delete_goal', { target: ref(/\b(?:apag\w+|exclu\w+|remov\w+|delet\w+|cancel\w+|por favor|eu|quero)\b/) });
+
+  const asks = isQuestion || /\b(como (?:esta|estao|anda|andam|vai|vao)|me (?:diga|fale|fala|mostre|mostra)|mostre|mostra|veja|ver|andamento)\b/.test(n);
+  if (hasWord && (asks || /^\s*(?:jarvis[\s,]*)?(?:as\s+)?minhas?\s+metas?\s*$/.test(n))) return action('query_goals', { text: named });
+  if (asks && !money.length && /\b(falta|faltam|juntei|guardei|guardado|guardada|economizei|no caminho)\b/.test(n) && (named || /\bno caminho\b/.test(n))) return action('query_goals', { text: named });
+  if (isQuestion) return null;
+
+  if (money.length && /\b(tirei|retirei|saquei|resgatei|tire|retire|tira|retira|saque)\b/.test(n) && (hasWord || named)) {
+    const amount = extractMoney(t.clone());
+    return action('withdraw_goal', { amount, target: ref(/\b(?:tirei|retirei|saquei|resgatei|tire|retire|tira|retira|saque|eu|hoje)\b/) });
+  }
+  if (hasWord && /\b(mud\w+|alter\w+|aument\w+|diminu\w+|troc\w+|atualiz\w+|corrij\w+|adi\w+|estend\w+)\b/.test(n) && !/\bguard\w+\b/.test(n)) {
+    const x = t.clone();
+    const amount = money.length ? extractMoney(x) : null;
+    const date = extractDeadline(x, today);
+    if (amount || date) {
+      x.cutAll(/\b(?:mud\w+|alter\w+|aument\w+|diminu\w+|troc\w+|atualiz\w+|corrij\w+|adi\w+|estend\w+|o prazo|o valor|prazo|valor)\b/);
+      stripLead(x, GOAL_WORDS); stripTrail(x, GOAL_WORDS);
+      return action('update_goal', { target: { text: named || tidy(x.o) || null }, changes: { amount, date } });
+    }
+  }
+  // Guardar: "guardei 200 na meta viagem", "guardei 200 para a viagem", "guardei 200" (quando há metas).
+  const saved = /\b(guardei|depositei|juntei|poupei|economizei|separei)\b/.test(n);
+  const order = /\b(guarde|guarda|deposite|deposita|separe|coloque|coloca|coloquei|adicione|adiciona|adicionei|some|soma|bote|bota|botei)\b/.test(n);
+  if (money.length && ((saved && (hasWord || named || goals.length)) || (order && ((hasWord && !/\b(uma|nova|minha)\s+(?:nova\s+)?meta\s+(?:de|para)\b/.test(n)) || (named && /\b(guarde|guarda|separe|deposite|deposita)\b/.test(n)))))) {
+    const x = t.clone();
+    const date = extractDate(x, today, 'past');
+    const text = named || (() => { extractMoney(x); x.cutAll(/\b(?:guardei|depositei|juntei|poupei|economizei|separei|guarde|guarda|deposite|deposita|separe|coloque|coloca|coloquei|adicione|adiciona|adicionei|some|soma|bote|bota|botei|eu|mais)\b/); stripLead(x, GOAL_WORDS); stripTrail(x, GOAL_WORDS); return tidy(x.o) || null; })();
+    return action('save_goal', { amount: money[0].value, date, target: { text } });
+  }
+  // Criar: "quero juntar 5 mil até dezembro para a viagem", "crie uma meta de 3000 para a moto".
+  const wants = /\b(?:quero|preciso|vou|pretendo|planejo|gostaria de|queria|vamos)\s+(?:juntar|economizar|guardar|poupar)\b/.test(n);
+  const makes = hasWord && /\b(cri[ea]r?|nov[ao]|quero|cadastr\w+|defin\w+|faca|faz|coloque|coloca|adicion\w+|estabelec\w+|tenho|minha meta (?:e|de|para))\b/.test(n);
+  if ((wants && money.length && !/\b(por|ao|todo|cada)\s+(mes|semana|ano|dia)\b|\bmensa(?:l|is|lmente)\b/.test(n)) || makes) {
+    const x = t.clone();
+    let amount = money.length ? extractMoney(x) : null;
+    const date = extractDeadline(x, today);
+    if (!amount) { const m = x.cut(new RegExp(`\\b(?:de|juntar|guardar)\\s+${NUM}\\b`)); if (m) amount = parseNum(m[1]); }
+    x.cutAll(/\b(?:quero|preciso|vou|pretendo|planejo|gostaria de|queria|vamos|juntar|economizar|guardar|poupar|cri[ea]r?|nov[ao]|cadastr\w+|defin\w+|faca|faz|coloque|coloca|adicion\w+|estabelec\w+|tenho|minha meta e|metas?|por favor|eu|chamad[ao]|com o nome(?: de)?)\b/);
+    stripLead(x, GOAL_WORDS); stripTrail(x, GOAL_WORDS);
+    const name = capitalize(x.o) || null;
+    const missing = [...(name ? [] : ['name']), ...(amount ? [] : ['amount'])];
+    return action('create_goal', { name, amount, date, missing: missing.length ? missing : null });
+  }
+  return null;
+}
+
 const Q_START = /^\s*(?:e\s+)?(?:quanto|quantos|quantas|quais|qual|o que|oque|que|tenho|tem|existe|existem|ha|mostre|mostra|liste|lista|me mostra|me mostre|me diga|me diz|me fala|verifique|veja|consulte|como (?:esta|estao|anda|andam))\b/;
 
 /**
@@ -460,6 +554,10 @@ export function parseLocal(text, ctx) {
   // Memória: "guarde que…", "o que você sabe sobre mim?"
   const keep = /^\s*(?:(?:ok|ei|hey)\s+)?(?:jarvis[\s,!.]*)?(?:guarde|guarda|memorize|memoriza|grave|grava)(?:\s+na\s+(?:sua\s+)?mem[oó]ria)?\s+que\s+(.+?)[\s.!]*$/i.exec(text || '');
   if (keep) return { actions: [action('remember', { text: capitalize(keep[1]) })] };
+  // E-mails (só na versão que abre dentro do Claude, com a sua autorização)
+  if (/\b(e ?mails?|caixa de entrada|gmail)\b/.test(plain) && !/\b(mande|manda|envie|envia|escreva|escreve|responda|responde|redija)\b/.test(plain) && !money.length && /\b(tenho|tem|chegou|chegaram|leia|ler|le|veja|ver|quais|quantos|meus|novos?|resum\w+|mostr\w+|caixa)\b/.test(plain)) {
+    return { actions: [action('query_mail', { text: /\bresum/.test(plain) ? 'summary' : null })] };
+  }
   if (/\bo que (voce|vc) (sabe|lembra|guardou|tem guardado) (sobre|de) mim\b/.test(plain)) return { actions: [action('query_memories')] };
 
   const greet = /^(bom dia|boa tarde|boa noite|oi|ola|e ai|eai|fala|opa|hey|salve)\b\s*(jarvis)?\s*/;
@@ -474,6 +572,10 @@ export function parseLocal(text, ctx) {
   } else if (asksSummary.test(plain) && !money.length) {
     return { actions: [action('briefing')] };
   }
+
+  // ---------------- Metas de economia ----------------
+  const goal = parseGoal(t, today, ctx.goals || [], isQuestion, money);
+  if (goal) return { actions: [goal] };
 
   // ---------------- Consultas ----------------
   if (/^\s*(?:procure|procura|pesquise|pesquisa|busque|busca|buscar|encontre|encontra|ache|acha|localize)\b/.test(n)) {

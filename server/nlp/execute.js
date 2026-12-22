@@ -9,8 +9,11 @@ import * as rec from '../recurring.js';
 import * as ag from '../agenda.js';
 import * as cf from '../cashflow.js';
 import * as mem from '../memory.js';
+import * as goals from '../goals.js';
 import { parseLocal } from './parse-local.js';
-import { claudeAvailable, thinkWithClaude, canSearch, searchWithClaude, AI_OFF_MESSAGE } from './llm.js';
+import { claudeAvailable, thinkWithClaude, canSearch, searchWithClaude, canReadPhotos, readPhoto, AI_OFF_MESSAGE } from './llm.js';
+import { receiptPrompt, readReceipt } from './receipt.js';
+import { mailAnswer, calendarText, briefingExtra } from '../inbox.js';
 import { isSureLocal } from './brain.js';
 import { fetchWeather, weatherSentence } from '../weather.js';
 import { validateAction, action as mkAction } from './schema.js';
@@ -39,6 +42,7 @@ function buildCtx(db, user) {
     categories: fin.listCategories(db, user.id, 'expense').map((c) => c.name),
     eventCategories: fin.listCategories(db, user.id, 'event').map((c) => c.name),
     recurrences: recs.filter((r) => r.status !== 'cancelled').map((r) => r.name),
+    goals: goals.listGoals(db, user).map((g) => g.name),
   };
 }
 
@@ -55,6 +59,7 @@ function buildAiCtx(db, user, ctx) {
     ...ctx,
     userName: (user.name || '').split(' ')[0],
     city: user.settings?.weather?.name || null,
+    googleCalendar: Boolean(user.settings?.google?.calendar),
     memories: mem.listMemories(db, user.id).slice(0, 60).map((m) => m.text),
     financeInfo: [
       bal.estimated_cents === null ? 'saldo não informado' : `saldo estimado ${brl(bal.estimated_cents)}`,
@@ -65,6 +70,7 @@ function buildAiCtx(db, user, ctx) {
       ...fin.budgetStatus(db, user, t).map((b) => `orçamento de ${b.name}: ${brl(b.spent_cents)} de ${brl(b.budget_cents)}`),
     ].filter(Boolean),
     recurrenceInfo: rec.listRecurrences(db, user).map((r) => `${r.name} (${r.direction === 'income' ? 'renda, ' : ''}${brl(r.amount_cents)}, ${status[r.status] || r.status}${r.status === 'active' && r.next_due ? `, próxima ${day(r.next_due)}` : ''})`),
+    goalsInfo: goals.listGoals(db, user).slice(0, 10).map((g) => goals.goalLine(g).replace(/\.$/, '')),
     upcomingInfo: ag.upcomingEvents(db, user, 25).map((e) => `${e.title} em ${e.date} (${day(e.date)})${e.time ? ' às ' + e.time : ''}`),
     recentExpenses: fin.listExpenses(db, user.id, { start: addDays(t, -10), limit: 25 }).map((e) => `${e.description} ${brl(e.amount_cents)} em ${e.date}`),
     history: recentTurns(db, user.id),
@@ -129,6 +135,13 @@ const ACKS = {
   search: () => 'Pesquisando.',
   remember: () => 'Certo, vou guardar isso.',
   query_memories: () => 'Vou ver o que tenho guardado.',
+  create_goal: () => 'Certo, vou criar a meta.',
+  save_goal: () => 'Certo, vou anotar o que você guardou.',
+  withdraw_goal: () => 'Vou registrar a retirada.',
+  update_goal: () => 'Vou atualizar a meta.',
+  delete_goal: () => 'Vou localizar a meta para apagar.',
+  query_goals: () => 'Vendo suas metas.',
+  query_mail: () => 'Vendo seus e-mails.',
 };
 function ackFor(actions, results) {
   if (!actions.length || results.every((r) => r.type === 'clarify' || r.kind === 'chat')) return '';
@@ -180,7 +193,11 @@ export async function runCommand(db, user, text, { client_id = null, source = 't
   let results = [];
   for (const a of actions) {
     try {
-      results.push(executeAction(db, user, a, { source, weather }));
+      if (a.type === 'query_mail') { results.push(await mailAnswer(user, a.text)); continue; }
+      const r = executeAction(db, user, a, { source, weather });
+      if (r.type === 'answer' && a.type === 'query_events') r.external = await calendarText(user, r.data.period, a.text);
+      if (r.type === 'answer' && a.type === 'briefing') r.external = await briefingExtra(user, { asked: true });
+      results.push(r);
     } catch (err) {
       results.push({ type: 'error', message: err instanceof AppError ? err.message : 'Erro ao executar o comando.', action: a });
       if (!(err instanceof AppError)) console.error(err);
@@ -210,7 +227,45 @@ export async function runCommand(db, user, text, { client_id = null, source = 't
   ack ||= ackFor(actions, results);
   const response = { text, engine, fallback_reason: fallback_reason || null, ack, results, message: results.map((r) => r.message).filter(Boolean).join('\n') };
   db.prepare(`INSERT OR IGNORE INTO commands (user_id, client_id, text, engine, response_json, created_at) VALUES (?,?,?,?,?,?)`)
-    .run(user.id, client_id, text, engine, JSON.stringify(response), nowUtcIso());
+    .run(user.id, client_id, text, engine, JSON.stringify(withoutExternal(response)), nowUtcIso());
+  return response;
+}
+
+/** O histórico (que a IA lê depois) nunca guarda textos escritos por terceiros: assuntos de e-mail, convites. */
+const withoutExternal = (response) => ({ ...response, results: response.results.map(({ external, ...r }) => r) });
+
+/** Resumo do dia, sem entrar no histórico da conversa. */
+export async function runBriefing(db, user) {
+  let weather = null;
+  const loc = user.settings?.weather;
+  if (loc?.lat !== undefined) try { weather = { ...(await fetchWeather(loc, { asked: false })), place: loc.name }; } catch { weather = null; }
+  const [r, external] = [executeAction(db, user, mkAction('briefing'), { weather }), await briefingExtra(user).catch(() => '')];
+  // A saudação vai separada: a tela inicial já cumprimenta, mas a voz precisa dela.
+  const [, greeting, message] = /^(.*?\.) (.*?)(?: Em que posso ajudar\?)?$/s.exec(r.message);
+  return { greeting, message, external };
+}
+
+/** Foto de nota ou comprovante: a IA lê os campos, o app valida e registra. */
+export async function runReceipt(db, user, photo, { client_id = null } = {}) {
+  if (!canReadPhotos()) throw new AppError('Ler fotos de notas só funciona no Jarvis que abre dentro do Claude.');
+  const ctx = { today: today(user.timezone), categories: fin.listCategories(db, user.id, 'expense').map((c) => c.name) };
+  let results;
+  try {
+    const r = readReceipt(await readPhoto(photo, receiptPrompt(ctx)), ctx);
+    if (r.message) results = [{ type: 'error', message: r.message }];
+    else if (r.choose) results = [r.choose];
+    else {
+      const out = executeAction(db, user, { ...r.action, client_id }, { source: 'text' });
+      if (r.note) out.warnings = [...(out.warnings || []), r.note];
+      results = [out];
+    }
+  } catch (err) {
+    if (!(err instanceof AppError) && !err?.userMessage) console.error(err);
+    results = [{ type: 'error', message: err?.userMessage || (err instanceof AppError ? err.message : 'Não consegui ler essa foto agora. Tente de novo em instantes.') }];
+  }
+  const response = { text: 'Foto da nota', engine: 'claude', fallback_reason: null, ack: '', results, message: results.map((r) => r.message).join('\n') };
+  db.prepare(`INSERT OR IGNORE INTO commands (user_id, client_id, text, engine, response_json, created_at) VALUES (?,?,?,?,?,?)`)
+    .run(user.id, client_id ? `${client_id}-foto` : null, response.text, 'claude', JSON.stringify(response), nowUtcIso());
   return response;
 }
 
@@ -424,7 +479,7 @@ export function executeAction(db, user, input, { confirmed = false, source = 'te
       const pl = a.period?.start ? periodLabel(p, tz) : 'nos próximos 7 dias';
       const msg = list.length
         ? `Você tem ${list.length} compromisso${list.length > 1 ? 's' : ''} ${pl}:\n` + list.map((e) => `• ${evLabel(e, tz)}`).join('\n')
-        : `Você não tem compromissos ${pl}.`;
+        : `${user.settings?.google?.calendar ? 'Na agenda do Jarvis, você' : 'Você'} não tem compromissos ${pl}.`;
       return answer(msg, { events: list, period: p });
     }
     case 'query_recurrences': {
@@ -513,18 +568,23 @@ export function executeAction(db, user, input, { confirmed = false, source = 'te
       const hhmm = nowL.toFormat('HH:mm');
       const todayEvs = ag.listEvents(db, user.id, { start: t, end: t }).filter((e) => e.status === 'scheduled' && (!e.time || e.time >= hhmm));
       if (todayEvs.length) parts.push(`Hoje você tem ${todayEvs.length === 1 ? 'um compromisso' : `${todayEvs.length} compromissos`}: ${todayEvs.slice(0, 4).map((e) => `${e.title}${e.time ? ` às ${e.time}` : ''}`).join(', ')}.`);
-      else parts.push('Sua agenda está livre pelo resto do dia.');
+      else parts.push(user.settings?.google?.calendar ? 'Na agenda do Jarvis não há mais nada hoje.' : 'Sua agenda está livre pelo resto do dia.');
       const tomorrow = ag.listEvents(db, user.id, { start: addDays(t, 1), end: addDays(t, 1) }).filter((e) => e.status === 'scheduled');
       if (tomorrow.length) parts.push(`Amanhã: ${tomorrow.slice(0, 3).map((e) => `${e.title}${e.time ? ` às ${e.time}` : ''}`).join(', ')}.`);
       rec.materializeCharges(db, user);
       const due = db.prepare(`SELECT ch.amount_cents, r.name, r.direction FROM recurrence_charges ch JOIN recurrences r ON r.id=ch.recurrence_id WHERE ch.user_id=? AND ch.status='pending' AND ch.due_date <= ? AND r.direction != 'income'`).all(user.id, t);
-      if (due.length) parts.push(`Contas aguardando pagamento: ${due.slice(0, 3).map((c) => `${c.name}, ${brl(c.amount_cents)}`).join('; ')}.`);
+      // Meses acumulados da mesma conta viram uma linha só.
+      const owed = new Map();
+      for (const c of due) { const o = owed.get(c.name) || { n: 0, cents: 0 }; owed.set(c.name, { n: o.n + 1, cents: o.cents + c.amount_cents }); }
+      if (owed.size) parts.push(`Contas aguardando pagamento: ${[...owed].slice(0, 3).map(([name, o]) => `${name}${o.n > 1 ? ` (${o.n} vezes)` : ''}, ${brl(o.cents)}`).join('; ')}.`);
       const m = fin.sumExpenses(db, user.id, { start: DateTime.fromISO(t).startOf('month').toISODate(), end: t }).total_cents;
       parts.push(`Neste mês você gastou ${brl(m)}.`);
       const b = cf.balanceSummary(db, user);
       if (b.accounts.length) parts.push(`Seu saldo estimado é ${brl(b.estimated_cents)}.`);
       const over = fin.budgetStatus(db, user, t).filter((x) => x.pct >= 1);
       if (over.length) parts.push(`Atenção: o orçamento de ${over.map((x) => x.name).join(' e ')} foi ultrapassado.`);
+      const gb = goals.goalsBriefing(goals.listGoals(db, user));
+      if (gb) parts.push(gb);
       parts.push('Em que posso ajudar?');
       return answer(parts.join(' '), { events: todayEvs, due });
     }
@@ -570,6 +630,48 @@ export function executeAction(db, user, input, { confirmed = false, source = 'te
       if (recs.length) msg += '\n' + recs.slice(0, 5).map((r) => `• ${r.name} — ${brl(r.amount_cents)}`).join('\n');
       return answer(msg, { expenses: exps, events: evs, recurrences: recs });
     }
+    // ------------------------------------------------------------ metas de economia
+    case 'create_goal': {
+      const missing = [...(a.name ? [] : ['name']), ...(a.amount > 0 ? [] : ['amount'])];
+      if (missing.length) return needsInput(missing.length === 2 ? 'Para que é a meta e quanto você quer juntar?' : missing[0] === 'name' ? 'Para que é essa meta?' : `Quanto você quer juntar para "${a.name}"?`, a, missing);
+      const g = goals.createGoal(db, user, { name: a.name, target_cents: toCents(a.amount), deadline: a.date }, src);
+      return done(`Meta criada: ${goals.goalLine(g)}`, { goal: g }, { kind: 'goal_created' });
+    }
+    case 'save_goal':
+    case 'withdraw_goal':
+    case 'update_goal':
+    case 'delete_goal': {
+      const name = a.target?.text || a.name;
+      const c = target_id ? [goals.getGoal(db, user, target_id)].filter(Boolean) : goals.findGoals(db, user, name);
+      if (!c.length) return { type: 'error', message: name ? `Não encontrei a meta "${name}".` : 'Você ainda não tem metas. Diga, por exemplo: quero juntar 5 mil reais até dezembro para a viagem.' };
+      if (c.length > 1) return choose('Em qual meta?', c.slice(0, 8).map((g) => ({ label: `${g.name} (${Math.floor(g.pct * 100)}%)`, action: { ...a, target_id: g.id } })));
+      const g0 = c[0];
+      if (a.type === 'delete_goal') {
+        if (!confirmed) return confirm(`Apagar a meta ${g0.name}, com ${brl(g0.saved_cents)} guardados?`, { ...a, target_id: g0.id }, { goal: g0 });
+        goals.deleteGoal(db, user, g0.id, src);
+        return done(`Meta apagada: ${g0.name}.`, { goal: g0 }, { kind: 'goal_deleted' });
+      }
+      if (a.type === 'update_goal') {
+        const ch = a.changes || {};
+        const patch = {};
+        if (ch.amount || a.amount) patch.target_cents = toCents(ch.amount || a.amount);
+        if (ch.date || a.date) patch.deadline = ch.date || a.date;
+        if (ch.title || ch.description) patch.name = ch.title || ch.description;
+        if (!Object.keys(patch).length) return needsInput(`O que mudou na meta ${g0.name}?`, { ...a, target_id: g0.id }, ['changes']);
+        return done(`Meta atualizada: ${goals.goalLine(goals.updateGoal(db, user, g0.id, patch, src))}`, { goal: g0 }, { kind: 'goal_updated' });
+      }
+      const verb = a.type === 'save_goal' ? 'guardou' : 'retirou';
+      if (!(a.amount > 0)) return needsInput(`Quanto você ${verb} ${a.type === 'save_goal' ? 'para' : 'de'} ${g0.name}?`, { ...a, target_id: g0.id }, ['amount']);
+      const cents = toCents(a.amount);
+      const r = goals.moveGoal(db, user, g0.id, { amount_cents: a.type === 'save_goal' ? cents : -cents, date: a.date, client_id: input.client_id || null }, src);
+      const msg = r.just_done ? `Parabéns! Você guardou ${brl(cents)} e completou a meta ${r.goal.name}: ${brl(r.goal.saved_cents)}.` : `${a.type === 'save_goal' ? 'Guardado' : 'Retirado'}: ${brl(cents)}. ${goals.goalLine(r.goal)}`;
+      return done(msg, { goal: r.goal, move: r.move }, { kind: 'goal_moved' });
+    }
+    case 'query_goals': {
+      const list = a.text ? goals.findGoals(db, user, a.text) : goals.listGoals(db, user);
+      if (!list.length) return answer(a.text ? `Não encontrei a meta "${a.text}".` : 'Você ainda não tem metas. Diga, por exemplo: quero juntar 5 mil reais até dezembro para a viagem.');
+      return answer(list.length === 1 ? goals.goalLine(list[0]) : `Você tem ${list.length} metas:\n${list.slice(0, 8).map((g) => `• ${goals.goalLine(g)}`).join('\n')}`, { goals: list });
+    }
     // ------------------------------------------------------------ memórias
     case 'remember': {
       const r = mem.addMemory(db, user, a.text || a.description, src);
@@ -588,6 +690,8 @@ export function executeAction(db, user, input, { confirmed = false, source = 'te
       if (!list.length) return answer('Ainda não guardei nada sobre você. Diga, por exemplo: lembre que eu prefiro reuniões de manhã.');
       return answer(`Isto é o que você me pediu para lembrar:\n${list.slice(0, 12).map((m) => `• ${m.text}`).join('\n')}`, { memories: list });
     }
+    case 'query_mail':
+      return answer('Peça na conversa: "tenho e-mails novos?".');
     case 'clarify':
     default:
       return { type: 'clarify', message: a.question || 'Não entendi. Pode reformular?' };

@@ -1,7 +1,7 @@
 import {
   Utensils, Dumbbell, Heart, Repeat, ShoppingBag, Shirt, Smartphone, Car, Stethoscope, Ticket, Gift, Zap, Ellipsis,
   ShoppingCart, Briefcase, Cake, Pill, Plane, Film, Music, Scissors, PawPrint, Book, Check, Volleyball, GraduationCap,
-  Coffee, Baby, Wrench, Fuel, Bus, Gamepad2, House, CircleDollarSign, Bell, Sparkles,
+  Coffee, Baby, Wrench, Fuel, Bus, Gamepad2, House, CircleDollarSign, Bell, Sparkles, Mail, CalendarDays, Target,
 } from 'lucide-react';
 
 // Ícones desenhados à mão para o que a biblioteca não tem.
@@ -28,6 +28,7 @@ export const ICONS = {
   racket: Racket, cake: Cake, tooth: Tooth, pill: Pill, plane: Plane, film: Film, music: Music, scissors: Scissors, ball: Volleyball,
   paw: PawPrint, book: Book, check: Check, school: GraduationCap, coffee: Coffee, baby: Baby, wrench: Wrench, fuel: Fuel, bus: Bus,
   game: Gamepad2, home: House, money: CircleDollarSign, bell: Bell, sparkles: Sparkles,
+  mail: Mail, calendar: CalendarDays, target: Target,
 };
 
 export const ICON_KEYS = Object.keys(ICONS);

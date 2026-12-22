@@ -6,6 +6,7 @@ import { Group, Row, Empty, Spinner, Segmented, Sheet, Field, useAsync, useToast
 import { IconBadge } from '../icons.jsx';
 import { BarChart, Donut, Progress } from '../charts.jsx';
 import { ExpenseSheet, IncomeSheet, BalanceSheet } from '../forms.jsx';
+import { GoalsGroup } from '../goals.jsx';
 import { Landmark } from 'lucide-react';
 
 const monthName = (tz) => new Intl.DateTimeFormat('pt-BR', { month: 'long', timeZone: tz }).format(new Date());
@@ -78,6 +79,7 @@ export default function Finance() {
       )}
 
       {s?.cashflow && <CashflowGroup cf={s.cashflow} />}
+      <GoalsGroup openId={intent?.goal} />
 
       {s && (
         <Group title="Ainda vai sair neste mês">
