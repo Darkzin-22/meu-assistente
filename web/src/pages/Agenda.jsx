@@ -6,7 +6,7 @@ import { Segmented, Sheet, Spinner, Empty, Group, Row, useAsync, useToast, useCo
 import { IconBadge, Icon } from '../icons.jsx';
 import { EventForm } from '../forms.jsx';
 import { useGoogleEvents, mergeEvents } from '../claude/google.js';
-import { CalendarLink, GoogleEventSheet } from '../GooglePanels.jsx';
+import { CalendarProblem, GoogleEventSheet } from '../GooglePanels.jsx';
 
 const WD = ['seg', 'ter', 'qua', 'qui', 'sex', 'sáb', 'dom'];
 const monthLabel = (iso) => cap(new Intl.DateTimeFormat('pt-BR', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(parseISO(iso)));
@@ -15,7 +15,7 @@ const monthStart = (iso) => `${iso.slice(0, 8)}01`;
 const addMonths = (iso, n) => { const d = parseISO(monthStart(iso)); d.setUTCMonth(d.getUTCMonth() + n); return d.toISOString().slice(0, 10); };
 
 export default function Agenda() {
-  const { version, tz, intent, user } = useApp();
+  const { version, tz, intent } = useApp();
   const today = todayISO(tz);
   const [view, setView] = useState('mes');
   const [cursor, setCursor] = useState(today);
@@ -101,7 +101,7 @@ export default function Agenda() {
       <Sheet open={creating} onClose={() => setCreating(false)} title="Novo compromisso">
         {creating && <EventForm defaultDate={selected} onDone={() => setCreating(false)} />}
       </Sheet>
-      <CalendarLink user={user} google={google} />
+      <CalendarProblem google={google} />
       {googleEvent && <GoogleEventSheet event={googleEvent} onClose={() => setOpenId(null)} />}
       {openId && !String(openId).startsWith('g-') && <EventDetail id={openId} onClose={() => setOpenId(null)} />}
     </div>

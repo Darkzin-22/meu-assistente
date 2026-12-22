@@ -507,8 +507,6 @@ button.transcript svg { flex: none; color: var(--text2); }
 .tone-mail .row-value { color: var(--text2); font-size: 15px; font-weight: 400; }
 .more-line { padding: 4px 18px 12px; font-size: 15px; color: var(--text2); }
 .btn.quiet { background: none; color: var(--text2); }
-.google-offer { margin: 6px 18px 14px; }
-.page > .google-offer { margin: 0 0 24px; }
 .page > .google-problem { padding-inline: 0; }
 .result-msg.external { margin-top: 10px; }
 .dock-photo { flex: none; width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; color: var(--text2); }

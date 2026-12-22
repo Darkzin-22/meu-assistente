@@ -244,7 +244,7 @@ await step('Saldo e rendimento por comando aparecem em Finanças', async () => {
 await step('Meta de economia por comando: aparece em Finanças, guarda e recusa retirada maior que o saldo', async () => {
   await page.click('.tabbar button:has-text("Início")');
   await page.waitForSelector('.reactor-wrap');
-  assert.equal(await page.locator('.dock-photo, .tone-mail, .google-offer').count(), 0); // só existem dentro do Claude
+  assert.equal(await page.locator('.dock-photo, .tone-mail').count(), 0); // só existem dentro do Claude
   assert.match(await textCommand('Quero juntar 5 mil reais até dezembro para a viagem'), /Viagem: R\$\s0,00 de R\$\s5\.000,00/);
   assert.match(await textCommand('Guardei 500 reais na meta viagem'), /10%/);
   assert.match(await textCommand('Tirei 900 reais da meta viagem'), /Não dá para retirar mais/);

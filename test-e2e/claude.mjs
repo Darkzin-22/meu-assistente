@@ -381,7 +381,15 @@ await step('Google: nada é pedido antes do toque, e cada recusa explica o que f
   await phone.click('.tone-mail button:has-text("Tentar de novo")');
   await phone.waitForSelector('.tone-mail .row:has-text("Ana")');
   assert.deepEqual(await phone.locator('.tone-mail a').evaluateAll((a) => a.map((x) => x.href)), ['https://mail.google.com/mail/#all/t1']);
-  await phone.click('button:has-text("Ligar Google Agenda")');
+  // O Google Agenda não é oferecido nas telas: só liga quem quiser, em Ajustes.
+  assert.equal(await phone.locator('.tone-agenda:has-text("Google")').count(), 0);
+  await phone.click('.tabbar button:has-text("Agenda")');
+  await phone.waitForSelector('.month-grid');
+  assert.equal(await phone.locator('.page:has-text("Google")').count(), 0);
+  assert.ok(!googleCalls.some((c) => c.tool === 'list_events'));
+  await phone.click('.tabbar button:has-text("Ajustes")');
+  await phone.click('.row:has-text("Google Agenda") .toggle');
+  await phone.click('.tabbar button:has-text("Início")');
   await phone.waitForSelector('.tone-agenda a:has-text("Conectar no Claude")');
   assert.deepEqual([...new Set(googleCalls.map((c) => c.tool))], ['search_threads', 'list_events']);
 });

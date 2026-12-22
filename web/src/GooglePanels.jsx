@@ -1,6 +1,6 @@
 // E-mails e Google Agenda na tela (só na versão que abre dentro do Claude). Nada é pedido antes de o usuário tocar em Ligar.
 import { useState } from 'react';
-import { Mail, CalendarDays, Clock, MapPin, ExternalLink, RefreshCw, Link2 } from 'lucide-react';
+import { Mail, Clock, MapPin, ExternalLink, RefreshCw, Link2 } from 'lucide-react';
 import { api, relDay, fmtDate } from './api.js';
 import { useApp } from './context.js';
 import { Group, Row, Sheet, Spinner, Toggle, useToast } from './ui.jsx';
@@ -65,12 +65,9 @@ export function MailPanel({ user, tz }) {
   );
 }
 
-/** Convite ou problema do Google Agenda, dentro do quadro de compromissos. */
-export function CalendarLink({ user, google }) {
-  const turn = useSwitch();
-  if (google.on) return google.state === 'error' ? <GoogleProblem kind="calendar" code={google.code} note={google.note} /> : null;
-  if (user?.settings?.google?.calendar === false || googleAvailable() !== true) return null;
-  return <button className="link-btn google-offer" onClick={() => turn({ calendar: true })}><CalendarDays size={16} /> Ligar Google Agenda</button>;
+/** Problema do Google Agenda, para quem ligou em Ajustes. Quem não usa não vê nada nas telas. */
+export function CalendarProblem({ google }) {
+  return google.on && google.state === 'error' ? <GoogleProblem kind="calendar" code={google.code} note={google.note} /> : null;
 }
 
 export function GoogleEventSheet({ event: e, onClose }) {

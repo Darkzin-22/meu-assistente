@@ -13,7 +13,7 @@ import { useJarvis, jarvisStore } from '../jarvisStore.js';
 import Orb from '../Orb.jsx';
 import { ttsSupported, voiceSettings, stopSpeaking } from '../speech.js';
 import { useBrief, maybeBrief, sayBrief, closeBrief } from '../brief.js';
-import { MailPanel, CalendarLink, GoogleEventSheet } from '../GooglePanels.jsx';
+import { MailPanel, CalendarProblem, GoogleEventSheet } from '../GooglePanels.jsx';
 import { useGoogleEvents, mergeEvents, homeRange } from '../claude/google.js';
 import { getWeather, findCity, currentPosition, refreshWeather, WEATHER_ON_DEMAND } from '../weatherClient.js';
 
@@ -40,7 +40,7 @@ export default function Home() {
 
       <aside className="brief" aria-label="Hoje">
         <WeatherPanel user={user} />
-        <AgendaPanel user={user} events={data.upcoming_events} tz={tz} setTab={setTab} />
+        <AgendaPanel events={data.upcoming_events} tz={tz} setTab={setTab} />
         <MailPanel user={user} tz={tz} />
         <AlertsPanel data={data} tz={tz} refresh={refresh} setTab={setTab} />
       </aside>
@@ -297,7 +297,7 @@ function CitySheet({ onClose }) {
 }
 
 // ---------------------------------------------------------------- Agenda
-function AgendaPanel({ user, events, tz, setTab }) {
+function AgendaPanel({ events, tz, setTab }) {
   const { today, end } = homeRange(tz);
   const google = useGoogleEvents(today, end, tz);
   const [open, setOpen] = useState(null);
@@ -310,7 +310,7 @@ function AgendaPanel({ user, events, tz, setTab }) {
           subtitle={<><Clock size={14} /> {relDay(e.date, tz)}{e.time ? ` · ${e.time}` : ' · dia inteiro'}</>}
           onClick={() => (e.google ? setOpen(e) : setTab('agenda', { event: e.id }))} />
       )) : <Empty icon={<CalendarDays size={28} />} title="Agenda livre" text='Diga "marque dentista sexta às 15h" e eu anoto.' />}
-      <CalendarLink user={user} google={google} />
+      <CalendarProblem google={google} />
       {open && <GoogleEventSheet event={open} onClose={() => setOpen(null)} />}
     </Group>
   );
