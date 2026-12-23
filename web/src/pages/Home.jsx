@@ -95,8 +95,8 @@ const STATE_LABEL = { listening: 'Ouvindo', speaking: 'Falando', thinking: 'Pens
 /** Grande quando está em repouso; menor quando há conversa, para a resposta caber na primeira tela. */
 function orbSize(talking) {
   const w = window.innerWidth, h = window.innerHeight;
-  if (w >= 980) return Math.round(Math.max(200, Math.min(talking ? 230 : 380, h * (talking ? 0.26 : 0.42))));
-  return Math.round(talking ? Math.min(190, w * 0.46) : Math.min(320, w * 0.74, h * 0.4));
+  if (w >= 980) return Math.round(Math.max(200, Math.min(talking ? 260 : 430, h * (talking ? 0.29 : 0.47))));
+  return Math.round(talking ? Math.min(212, w * 0.5) : Math.min(350, w * 0.8, h * 0.41));
 }
 function Presence({ tz }) {
   const { current } = useJarvis();
@@ -105,6 +105,14 @@ function Presence({ tz }) {
   const [now, setNow] = useState(new Date());
   const [state, setState] = useState('idle');
   const [size, setSize] = useState(() => orbSize(talking));
+  const [hint, setHint] = useState(() => { try { return !localStorage.getItem('assist.tapped'); } catch { return false; } });
+  // Tocar no Jarvis: se ele está falando, silencia; senão, começa a ouvir (ou envia o que ouviu).
+  const tap = () => {
+    if (state === 'speaking') { stopSpeaking(); return; }
+    try { localStorage.setItem('assist.tapped', '1'); } catch { /* sem armazenamento */ }
+    setHint(false);
+    jarvisStore.talk?.();
+  };
   useEffect(() => {
     const fit = () => setSize(orbSize(talking));
     fit();
@@ -132,8 +140,9 @@ function Presence({ tz }) {
   const time = new Intl.DateTimeFormat('pt-BR', { timeZone: tz, hour: '2-digit', minute: '2-digit' }).format(now);
   return (
     <div className={`reactor-wrap ${talking ? 'talking' : ''}`}>
-      <Orb size={size} />
+      <button className="orb-btn" onClick={tap} aria-label={state === 'speaking' ? 'Parar de falar' : state === 'listening' ? 'Parar e enviar' : 'Falar com o Jarvis'}><Orb size={size} /></button>
       <div className={`orb-label orb-label-${state}`} aria-live="polite">{STATE_LABEL[state] || <time>{time}</time>}</div>
+      {hint && !talking && state === 'idle' && <p className="orb-hint">Toque em mim e fale</p>}
     </div>
   );
 }

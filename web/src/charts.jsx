@@ -25,7 +25,7 @@ export function BarChart({ data, height = 150 }) {
 }
 
 /** Rosca de distribuição por categoria. */
-export function Donut({ data, size = 168, stroke = 22 }) {
+export function Donut({ data, size = 172, stroke = 15 }) {
   const total = data.reduce((s, d) => s + d.value, 0);
   const r = (size - stroke) / 2;
   const c = 2 * Math.PI * r;
@@ -34,6 +34,7 @@ export function Donut({ data, size = 168, stroke = 22 }) {
     <div className="donut-wrap">
       <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} role="img" aria-label="Gastos por categoria">
         <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--fill)" strokeWidth={stroke} />
+        <circle cx={size / 2} cy={size / 2} r={r - stroke / 2 - 7} fill="none" stroke="var(--text3)" strokeWidth="4" strokeDasharray="1 5.1" opacity=".55" />
         {total > 0 && data.map((d, i) => {
           const len = (d.value / total) * c;
           const gap = data.length > 1 ? Math.min(2.5, len / 3) : 0;

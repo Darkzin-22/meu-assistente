@@ -326,7 +326,7 @@ function NotificationsGroup() {
     try {
       const p = await Notification.requestPermission();
       setPerm(p);
-      if (p !== 'granted') { toast('Permissão negada. Ative em Ajustes › Notificações › Assistente.', { tone: 'warn', duration: 6000 }); return; }
+      if (p !== 'granted') { toast('Permissão negada. Ative em Ajustes › Notificações › Jarvis.', { tone: 'warn', duration: 6000 }); return; }
       const reg = await navigator.serviceWorker.ready;
       let sub = await reg.pushManager.getSubscription();
       if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlB64ToUint8Array(caps.vapidPublicKey) });

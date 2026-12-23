@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useLayoutEffect } from 'react';
 import { House, Wallet, CalendarDays, Repeat, Settings, Search, WifiOff, CloudUpload, CloudOff, Cloud, RefreshCw } from 'lucide-react';
 import { api, onApiEvent, flushQueue, getQueue, brl, relDay } from './api.js';
 import { AppCtx } from './context.js';
 import { ToastProvider, ConfirmProvider, Sheet, Spinner, useToast } from './ui.jsx';
 import VoiceDock from './VoiceDock.jsx';
 import Orb from './Orb.jsx';
+import Mark from './Mark.jsx';
 import Home from './pages/Home.jsx';
 import Finance from './pages/Finance.jsx';
 import Agenda from './pages/Agenda.jsx';
@@ -31,7 +32,7 @@ function applyTheme(theme = themeWanted) {
   themeWanted = theme || 'dark';
   const t = themeWanted === 'system' ? (hostTheme || (systemLight.matches ? 'light' : 'dark')) : themeWanted;
   if (document.documentElement.dataset.theme !== t) document.documentElement.dataset.theme = t;
-  document.querySelector('meta[name=theme-color]')?.setAttribute('content', t === 'light' ? '#EDF2F6' : '#060A11');
+  document.querySelector('meta[name=theme-color]')?.setAttribute('content', t === 'light' ? '#EAF1F6' : '#04070D');
 }
 systemLight.addEventListener?.('change', () => applyTheme());
 if (IN_CLAUDE) {
@@ -61,11 +62,11 @@ function Boot() {
     try { if (sessionStorage.getItem('assist.booted')) return false; sessionStorage.setItem('assist.booted', '1'); } catch { /* ignore */ }
     return true;
   });
-  useEffect(() => { if (show) { const t = setTimeout(() => setShow(false), 850); return () => clearTimeout(t); } }, [show]);
+  useEffect(() => { if (show) { const t = setTimeout(() => setShow(false), 1150); return () => clearTimeout(t); } }, [show]);
   if (!show) return null;
   return (
     <div className="boot" aria-hidden="true">
-      <div className="boot-ring" />
+      <Mark size={132} />
       <div className="boot-title">Jarvis</div>
     </div>
   );
@@ -198,12 +199,15 @@ function Main({ onLogout, offlineBoot }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }), [me, categories, version, refresh, loadMe, onLogout, tab, intent]);
 
+  // A cor da área vale para a página inteira, inclusive os painéis que sobem.
+  useLayoutEffect(() => { document.documentElement.dataset.tab = tab; }, [tab]);
+
   const Current = TABS.find((t) => t.id === tab).C;
   return (
     <AppCtx.Provider value={ctx}>
       <div className="app">
         <header className="topbar">
-          <div className="brand"><span className="brand-dot" />Jarvis</div>
+          <div className="brand"><Mark size={26} simple />Jarvis</div>
           <div className="topbar-status">
             {!online && <span className="pill warn"><WifiOff size={14} /> Offline</span>}
             {queue > 0 && <span className="pill"><CloudUpload size={14} /> {queue} na fila</span>}
@@ -212,7 +216,7 @@ function Main({ onLogout, offlineBoot }) {
           {IN_CLAUDE && <SoundSlot />}
           <button className="icon-btn" aria-label="Pesquisar" onClick={() => setSearch(true)}><Search size={22} /></button>
         </header>
-        <main className="content" key={tab} data-tab={tab}>
+        <main className="content" key={tab}>
           {me ? <Current /> : <div className="splash inline"><Spinner /></div>}
         </main>
         <VoiceDock />

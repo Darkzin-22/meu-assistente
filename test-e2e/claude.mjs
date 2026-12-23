@@ -240,6 +240,7 @@ await step('O computador abre com os mesmos dados, sem cadastro', async () => {
   assert.match(await pc.locator('.large-title').innerText(), /Eduardo/);
   assert.equal(await month(pc), 'R$ 58,00');
   await pc.waitForSelector('.boot', { state: 'detached' });
+  await pc.waitForTimeout(1800); // a esfera termina de acender
   await pc.screenshot({ path: path.join(SHOTS, 'claude-02-computador.png') });
 });
 await step('Ditado no computador: segurar, falar e soltar', async () => {
@@ -253,6 +254,17 @@ await step('Ditado no computador: segurar, falar e soltar', async () => {
   await answered(pc, prev);
   assert.match(await pc.locator('.assistant').innerText(), /Estacionamento — R\$\s?20,00/);
 });
+await step('Tocar na esfera liga o microfone; tocar de novo envia', async () => {
+  const prev = await pc.evaluate(() => { window.__speech = 'quanto gastei este mês?'; return document.querySelector('.assistant')?.dataset.id || null; });
+  await pc.locator('.orb-btn[aria-label="Falar com o Jarvis"], .orb-btn[aria-label="Parar de falar"]').click();
+  if (!(await pc.locator('.dock-input.recording').count())) await pc.locator('.orb-btn[aria-label="Falar com o Jarvis"]').click();
+  await pc.waitForSelector('.dock-input.recording');
+  await pc.waitForTimeout(500);
+  await pc.locator('.orb-btn[aria-label="Parar e enviar"]').click();
+  await answered(pc, prev);
+  assert.match(await pc.locator('.assistant').innerText(), /R\$\s?78,00/);
+});
+
 await step('O celular recebe a mudança sozinho', async () => {
   await until(async () => (await month(phone)) === 'R$ 78,00', 'celular em R$ 78,00');
 });

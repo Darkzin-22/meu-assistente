@@ -1,7 +1,7 @@
 import { createRoot } from 'react-dom/client';
 import App from './App.jsx';
 import '@fontsource-variable/geist/wght.css';
-import '@fontsource-variable/sora/wght.css';
+import '@fontsource-variable/oxanium/wght.css';
 import './styles.css';
 import { IN_CLAUDE, boot } from './claude/bridge.js';
 

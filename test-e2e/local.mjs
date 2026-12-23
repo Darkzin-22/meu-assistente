@@ -118,6 +118,28 @@ await step('Despesas por voz (duas numa frase)', async () => {
   await closeSheet();
 });
 
+await step('Tocar na esfera liga o microfone; tocar de novo envia', async () => {
+  await page.click('.tabbar button:has-text("Início")');
+  const prev = await currentId();
+  await page.evaluate(() => { window.__nextSpeech = 'Quanto gastei este mês?'; });
+  await page.locator('.orb-btn[aria-label="Falar com o Jarvis"]').click();
+  await page.waitForSelector('.dock-input.recording');
+  await page.waitForTimeout(500);
+  await page.locator('.orb-btn[aria-label="Parar e enviar"]').click();
+  await waitExchange(prev);
+  assert.match(await page.locator('.assistant').innerText(), /R\$\s?\d/);
+});
+await step('Nome e ícones do app são os do Jarvis', async () => {
+  const app = await page.evaluate(async () => {
+    const m = await (await fetch(document.querySelector('link[rel=manifest]').href)).json();
+    const urls = [...m.icons.map((i) => [new URL(i.src, document.querySelector('link[rel=manifest]').href).href, i.sizes]), [document.querySelector('link[rel=apple-touch-icon]').href, '180x180']];
+    const icons = await Promise.all(urls.map(async ([u, want]) => { const b = await createImageBitmap(await (await fetch(u)).blob()); return [`${b.width}x${b.height}`, want]; }));
+    return { name: m.short_name, id: m.id, icons, title: document.title };
+  });
+  assert.equal(app.name, 'Jarvis'); assert.equal(app.title, 'Jarvis'); assert.equal(app.id, './');
+  for (const [got, want] of app.icons) assert.equal(got, want);
+});
+
 await step('Compromisso por voz + botão "Adicionar ao Calendário"', async () => {
   const t = await holdMic(said + ' me lembre que tenho que passar no mercado às 4 da tarde');
   assert.match(t, /Agendado: Passar no mercado/);

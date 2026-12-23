@@ -268,9 +268,11 @@ export default function VoiceDock() {
     return () => window.removeEventListener('jarvis:speech-failed', onFail);
   }, [toast]);
 
-  // Permite que o console da tela inicial envie comandos (atalhos rápidos, correção do texto).
-  useEffect(() => { jarvisStore.submit = submit; jarvisStore.fill = (t) => { setText(t); inputRef.current?.focus(); }; });
+  // Permite que a tela inicial envie comandos (atalhos rápidos, correção do texto, toque na esfera).
+  useEffect(() => { jarvisStore.submit = submit; jarvisStore.talk = talk; jarvisStore.fill = (t) => { setText(t); inputRef.current?.focus(); }; });
   useEffect(() => { if (inline) setSheetOpen(false); }, [inline]);
+
+  const typeInstead = () => { toast('Toque no campo de texto e use o microfone do teclado para ditar.', { tone: 'warn', duration: 5000 }); inputRef.current?.focus(); };
 
   // Pressionar e segurar
   const onDown = (e) => {
@@ -279,7 +281,7 @@ export default function VoiceDock() {
     unlockSpeech();
     if (voice.state === 'recording' && tapMode.current) { tapMode.current = false; voice.stop(); return; }
     if (voice.state !== 'idle') return;
-    if (!voice.supported) { toast('Toque no campo de texto e use o microfone do teclado para ditar.', { tone: 'warn', duration: 5000 }); inputRef.current?.focus(); return; }
+    if (!voice.supported) { typeInstead(); return; }
     e.currentTarget.setPointerCapture?.(e.pointerId);
     pressRef.current = Date.now();
     // Com toque na tela, o ditado do Claude só pode começar quando o dedo sai do botão.
@@ -294,14 +296,16 @@ export default function VoiceDock() {
     if (Date.now() - pressRef.current < 350) { tapMode.current = true; return; } // toque rápido → modo "toque para parar"
     voice.stop();
   };
-  // Teclado (Enter/Espaço no botão): liga e desliga.
-  const onKeyboard = () => {
+  // Toque na esfera e teclado (Enter/Espaço no botão): liga e desliga.
+  function talk() {
     if (voice.state === 'recording') { voice.stop(); return; }
-    if (voice.state !== 'idle' || !voice.supported) return;
+    if (voice.state !== 'idle') return;
     stopSpeaking();
+    unlockSpeech();
+    if (!voice.supported) { typeInstead(); return; }
     tapMode.current = true;
     voice.start();
-  };
+  }
   useEffect(() => { if (voice.state === 'idle') tapMode.current = false; }, [voice.state]);
   useEffect(() => { window.dispatchEvent(new CustomEvent('jarvis:listening', { detail: voice.state === 'recording' })); }, [voice.state]);
 
@@ -328,7 +332,7 @@ export default function VoiceDock() {
             className={`mic ${recording ? 'recording' : ''} ${voice.state === 'transcribing' ? 'busy' : ''}`}
             onPointerDown={onDown} onPointerUp={onUp} onPointerCancel={onUp}
             onContextMenu={(e) => e.preventDefault()}
-            onClick={(e) => { if (e.detail === 0) onKeyboard(); }}
+            onClick={(e) => { if (e.detail === 0) talk(); }}
             aria-label={recording ? 'Parar e enviar' : 'Segure para falar'}
           >
             {voice.state === 'transcribing' ? <Spinner size={24} /> : <WaveIcon size={30} />}

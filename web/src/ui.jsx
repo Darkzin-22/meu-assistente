@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, createContext, useContext, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import { X, ChevronRight } from 'lucide-react';
 
 // ---------------------------------------------------------------- Toasts
@@ -49,7 +50,8 @@ export function Sheet({ open, onClose, title, children, actions, tall = false })
     return () => { window.removeEventListener('keydown', onKey); document.body.classList.remove('no-scroll'); };
   }, [open, onClose]);
   if (!render) return null;
-  return (
+  // Fora da página: os painéis têm os cantos recortados e cortariam o que sobe de dentro deles.
+  return createPortal(
     <div className={`sheet-root ${show ? 'show' : ''}`}>
       <div className="sheet-backdrop" onClick={onClose} />
       <div className={`sheet ${tall ? 'tall' : ''}`} role="dialog" aria-modal="true" aria-label={title}>
@@ -63,7 +65,8 @@ export function Sheet({ open, onClose, title, children, actions, tall = false })
         </div>
         <div className="sheet-body">{children}</div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

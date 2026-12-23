@@ -6,7 +6,9 @@ Um assistente para o celular e o computador: você **fala ou escreve**, e ele re
 
 1. Abra **https://darkzin-22.github.io/meu-assistente/** no **Safari**.
 2. Toque em **Compartilhar › Adicionar à Tela de Início**.
-3. Abra pelo ícone e diga seu nome.
+3. Abra pelo ícone e diga seu nome. Para falar, toque na esfera ou segure o botão de voz.
+
+> O iPhone não troca o ícone de um app já instalado: é preciso remover e adicionar de novo. Na versão local isso **apaga os dados do aparelho**; antes, use **Ajustes › Baixar backup completo** e, depois, **Restaurar backup**.
 
 Esta é a **versão local**: roda inteira no iPhone, sem servidor e sem custo. Os dados ficam só no aparelho (faça backups em Ajustes). Os lembretes funcionam pelo **Calendário do iPhone**: ao criar um compromisso, toque em **Adicionar ao Calendário** para ativar os 4 alarmes.
 

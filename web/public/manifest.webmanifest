@@ -1,15 +1,15 @@
 {
-  "name": "Meu Assistente — Finanças e Agenda",
-  "short_name": "Assistente",
-  "description": "Registre despesas e compromissos por voz.",
+  "name": "Jarvis — assistente pessoal",
+  "short_name": "Jarvis",
+  "description": "Seu assistente pessoal: conversa, finanças e agenda por voz ou texto.",
   "lang": "pt-BR",
   "start_url": "./?source=pwa",
   "scope": "./",
   "id": "./",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#000000",
-  "theme_color": "#000000",
+  "background_color": "#04070D",
+  "theme_color": "#04070D",
   "icons": [
     {
       "src": "icons/icon-192.png",

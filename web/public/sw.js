@@ -1,5 +1,5 @@
 /* Service worker: funciona offline (app shell) e recebe notificações push mesmo com o app fechado. */
-const VERSION = 'v2';
+const VERSION = 'v3';
 // Caminhos relativos ao local onde o app está publicado (raiz do servidor ou /meu-assistente/ no GitHub Pages).
 const BASE = new URL('./', self.registration.scope).pathname;
 const at = (p) => BASE + p;
